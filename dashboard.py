@@ -234,6 +234,7 @@ class Dashboard:
             "config": {
                 "timeout": self.resolver.timeout if self.resolver else float(os.getenv("RESOLVE_TIMEOUT", "12")),
                 "max_redirects": self.resolver.max_redirects if self.resolver else int(os.getenv("MAX_REDIRECTS", "10")),
+                "max_retries": self.resolver.max_retries if self.resolver else int(os.getenv("MAX_RETRIES", "2")),
                 "max_concurrent": os.getenv("MAX_CONCURRENT_RESOLVES", "4"),
             },
             "system": {"python": platform.python_version(), "platform": platform.system()},
