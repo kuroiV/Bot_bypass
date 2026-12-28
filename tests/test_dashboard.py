@@ -415,5 +415,112 @@ class DashboardSecurityTests(unittest.TestCase):
         asyncio.run(scenario())
 
 
+    def test_configuration_export_contains_settings_but_no_secrets(self):
+        import json
+        from aiohttp.test_utils import make_mocked_request
+        from access_control import AccessPolicy
+
+        class StoreWithSettings:
+            async def get_settings(self):
+                return {
+                    "timeout": "21", "max_redirects": "7",
+                    "rate_limit": "8", "rate_window": "120",
+                    "whitelist_users": '["12345678901234567"]',
+                }
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+        dashboard.store = StoreWithSettings()
+        dashboard.access_policy = AccessPolicy(whitelist_users=["12345678901234567"])
+
+        async def scenario():
+            response = await dashboard.export_config(make_mocked_request("GET", "/api/config/export"))
+            payload = json.loads(response.text)
+            self.assertEqual(payload["format"], "bot-bypass-config")
+            self.assertEqual(payload["version"], 1)
+            self.assertEqual(payload["settings"]["timeout"], 21)
+            self.assertEqual(payload["settings"]["whitelist_users"], ["12345678901234567"])
+            serialized = response.text.lower()
+            self.assertNotIn("discord-token.enc", serialized)
+            self.assertNotIn("dashboard_password", serialized)
+            self.assertNotIn("token_encryption_key", serialized)
+            self.assertEqual(response.headers["Content-Disposition"], 'attachment; filename="bot-bypass-config.json"')
+
+        asyncio.run(scenario())
+
+    def test_configuration_import_validates_and_applies_settings(self):
+        from unittest.mock import AsyncMock
+        from rate_limit import SlidingWindowRateLimiter
+        from access_control import AccessPolicy
+
+        class StoreWithSettings:
+            def __init__(self):
+                self.values = None
+                self.audit = []
+            async def set_settings(self, values):
+                self.values = values
+            async def add_audit_event(self, *args):
+                self.audit.append(args)
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+        dashboard.store = StoreWithSettings()
+        dashboard.resolver = type("Resolver", (), {"timeout": 12, "max_redirects": 10})()
+        dashboard.rate_limiter = SlidingWindowRateLimiter(5, 60)
+        dashboard.access_policy = AccessPolicy()
+
+        async def scenario():
+            backup = {
+                "format": "bot-bypass-config", "version": 1,
+                "settings": {
+                    "timeout": 24, "max_redirects": 9,
+                    "rate_limit": 11, "rate_window": 180,
+                    "whitelist_users": ["12345678901234567"],
+                },
+            }
+            request = type("Request", (), {
+                "json": AsyncMock(return_value=backup),
+                "get": lambda self, key, default=None: "operator" if key == "dashboard_actor" else default,
+            })()
+            response = await dashboard.import_config(request)
+            self.assertEqual(response.status, 200)
+            self.assertEqual(dashboard.resolver.timeout, 24)
+            self.assertEqual(dashboard.resolver.max_redirects, 9)
+            self.assertEqual(dashboard.rate_limiter.limit, 11)
+            self.assertEqual(dashboard.rate_limiter.window_seconds, 180)
+            self.assertEqual(dashboard.access_policy.decision("12345678901234567"), "ALLOW_USER")
+            self.assertEqual(len(dashboard.store.audit), 2)
+            self.assertEqual(dashboard.store.audit[-1][1], "CONFIGURATION_IMPORTED")
+
+        asyncio.run(scenario())
+
+    def test_configuration_import_rejects_unknown_or_unsupported_backup(self):
+        from unittest.mock import AsyncMock
+        from aiohttp import web
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+
+        async def scenario():
+            bad_version = type("Request", (), {
+                "json": AsyncMock(return_value={"format": "bot-bypass-config", "version": 99, "settings": {}}),
+                "get": lambda self, key, default=None: default,
+            })()
+            with self.assertRaises(web.HTTPBadRequest):
+                await dashboard.import_config(bad_version)
+            bad_key = type("Request", (), {
+                "json": AsyncMock(return_value={"format": "bot-bypass-config", "version": 1, "settings": {"discord_bot_token": "secret"}}),
+                "get": lambda self, key, default=None: default,
+            })()
+            with self.assertRaises(web.HTTPBadRequest):
+                await dashboard.import_config(bad_key)
+
+        asyncio.run(scenario())
+
+    def test_dashboard_exposes_configuration_backup_controls(self):
+        from dashboard import PAGE
+        self.assertIn('id="configfile"', PAGE)
+        self.assertIn("function exportConfig()", PAGE)
+        self.assertIn("function importConfig(input)", PAGE)
+        self.assertIn("/api/config/export", PAGE)
+        self.assertIn("/api/config/import", PAGE)
+
 if __name__ == "__main__":
     unittest.main()
