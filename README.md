@@ -23,7 +23,7 @@ The token is encrypted on the server and written to `data/discord-token.enc` wit
 
 - **Overview:** connection status, server count, latency, uptime, and request totals.
 - **Connect Bot:** securely save and connect a Discord bot token; **Disconnect** keeps the encrypted token for reconnecting after restart, while **Forget Saved Token** stops the bot and permanently deletes the saved token file.
-- **Monitoring:** live runtime status and recent log events.
+- **Monitoring:** runtime status, last successful connection, last connection error, and log severity filters (all / error / warning / info). Status and events refresh every five seconds.
 - **Bypass Settings:** view active resolver limits (edit `.env` and restart the process to change them).
 - **Commands:** view the registered slash commands.
 - **Servers:** view guild names, IDs, and member counts.
@@ -48,5 +48,6 @@ The resolver follows bounded public HTTP redirects, identifies known providers, 
 
 - Keep `.env`, `TOKEN_ENCRYPTION_KEY`, and `DASHBOARD_PASSWORD` private.
 - Back up the encryption key securely. Without it, saved tokens cannot be decrypted.
-- The dashboard uses HTTP Basic authentication. Use HTTPS for remote access.
+- The dashboard uses HTTP Basic authentication with a per-client temporary lockout after five failed attempts (60 seconds). Lockout state is in memory and resets when the process restarts.
+- Use HTTPS for remote access. The dashboard is intended to bind to localhost by default; avoid exposing it directly to the public internet.
 - Never commit real Discord tokens or `.env`.
