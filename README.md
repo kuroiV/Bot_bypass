@@ -1,53 +1,223 @@
-# Bot Bypass • Discord Link Resolver
+# CANCER666 — Discord Link Resolver
 
-Discord slash-command bot with an authenticated web control center for connecting one Discord bot, monitoring its gateway, viewing servers, and inspecting resolver history.
+A Discord slash-command bot with a secure web dashboard for resolving supported public links, managing one bot connection, and monitoring resolver activity.
 
-## Setup
+> **Important:** This project resolves supported redirect chains and identifies known intermediate pages. It does not bypass CAPTCHA, logins, paid gates, advertisements, or human-verification challenges.
 
-1. Create a Discord application and Bot in the Discord Developer Portal.
-2. Copy `.env.example` to `.env`.
-3. Set a strong `DASHBOARD_PASSWORD` with at least 16 characters.
-4. Generate an encryption key:
-   ```bash
-   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-   ```
-   Put the output in `TOKEN_ENCRYPTION_KEY`.
-5. Install dependencies: `python -m pip install -r requirements.txt`.
-6. Start the service: `python main.py`.
-7. Open `http://127.0.0.1:8080` and sign in (any username; use the dashboard password).
-8. Open **Connect Bot**, paste the Discord Bot Token, and press **Save & Connect Bot**.
+<p align="center">
+  <strong>Discord bot · Web dashboard · SQLite · Android / Termux</strong>
+</p>
 
-The token is encrypted on the server and written to `data/discord-token.enc` with owner-only file permissions where supported. It is never returned to the browser. On process startup, the dashboard attempts to reconnect the saved encrypted token automatically. If the token is invalid or the encryption key changed, connect again from the dashboard.
+---
 
-## Dashboard
+## Contents
 
-- **Overview:** connection status, server count, latency, uptime, request totals, seven-day usage, provider success/failure totals, and average resolver duration.
-- **Connect Bot:** securely save and connect a Discord bot token; **Disconnect** keeps the encrypted token for reconnecting after restart, while **Forget Saved Token** stops the bot and permanently deletes the saved token file.
-- **Monitoring:** runtime status, live in-flight resolver requests (provider, hostname, elapsed time; submitted URLs and query strings are never shown), provider health from real outcomes in the last 24 hours (attempts, success rate, latest result and last attempt), last successful connection, unexpected bot-task errors, and log severity filters (all / error / warning / info). Status and events refresh every five seconds. Active tracking is in-memory and bounded to 100 requests; entries disappear when each request finishes and clear on process restart. discord.py handles transient gateway reconnects; fatal task exits are surfaced for operator action.
-- **Configuration backup:** export resolver limits, rate limits, and access-control lists to a versioned JSON file, then restore them through the dashboard. Discord bot tokens, dashboard passwords, and encryption keys are excluded; imports are validated and audited.
-- **Bypass Settings:** update request timeout (2–45 seconds), redirect limit (1–20), per-user request quota (1–100), and sliding-window duration (5–3,600 seconds). Changes apply immediately and persist in SQLite across restarts. Manage user/server whitelists and blacklists using Discord IDs; whitelist entries skip rate limits, blacklist entries deny /bypass, and deny rules take priority. Each list accepts up to 500 valid IDs. The page also shows the latest 100 rate-limited requests with user IDs masked. Concurrent request capacity and retry budget remain configured in `.env`.
-- **Provider statistics:** the stats command reports total, successful, and unsuccessful resolutions for the most-used providers. The dashboard also shows per-provider average duration and overall average resolver time. Duration metrics are stored with each resolution; existing databases are migrated automatically with a zero value for older records.
-- **Abuse control:** /bypass is limited per user and server using a sliding window by default (5 requests per 60 seconds). Direct messages have a separate scope. Defaults come from `BYPASS_RATE_LIMIT` and `BYPASS_RATE_WINDOW`; dashboard changes override and persist those defaults in SQLite. Access policy checks run before the limiter: blacklisted users/servers are denied, whitelisted users/servers skip the limiter, and blacklist rules always win.
-- **Commands:** view the registered slash commands.
-- **Servers:** view guild names, IDs, and member counts.
-- **History & Logs:** search recent resolver history, export it as CSV, and clear it with an explicit confirmation (also resets usage totals).
-- **Security:** review security notes and the persistent admin audit log (actor, action, target, and sanitized details). Successful token connect/disconnect/forget, runtime/access settings updates, and history clearing are recorded. The log excludes token values, credentials, and raw access-control IDs; it retains the latest 1,000 events. Search and filter audit entries in the dashboard and export them as a CSV file.
-- **System:** review runtime information.
+- [Features](#features)
+- [How it works](#how-it-works)
+- [Requirements](#requirements)
+- [Quick start](#quick-start)
+- [Discord setup](#discord-setup)
+- [Dashboard guide](#dashboard-guide)
+- [Slash commands](#slash-commands)
+- [Supported link detection](#supported-link-detection)
+- [Configuration](#configuration)
+- [Android and Termux](#android-and-termux)
+- [Data and backups](#data-and-backups)
+- [Security notes](#security-notes)
+- [Troubleshooting](#troubleshooting)
+- [Limitations](#limitations)
 
-This build manages **one bot instance**. Multi-bot management, editable provider toggles, command editing, and dashboard-triggered process restart are not implemented. After using **Disconnect**, restart `python main.py` in the terminal before connecting a bot again; this avoids attempting to reuse a closed discord.py client instance. The encrypted token remains saved, so it will reconnect automatically after restart.
+## Features
 
-## Android / Termux
+### Discord bot
+- Four application (slash) commands: `/bypass`, `/history`, `/providers`, and `/stats`.
+- Private (ephemeral) command responses.
+- Per-user and per-server rate limiting, with a separate direct-message scope.
+- User and server allowlists / denylists; deny rules take priority.
+- Bounded concurrent resolution and configurable redirect, timeout, and retry limits.
 
-Open `http://127.0.0.1:8080` in the browser on the same device. To access it remotely, use a trusted HTTPS reverse proxy, set `DASHBOARD_HOST=0.0.0.0`, and explicitly set `DASHBOARD_ALLOW_REMOTE=true`. Remote binding is refused by default; the application itself does not terminate TLS. Do not expose the dashboard directly to the public internet.
+### Web dashboard
+- **Overview:** bot status, guild count, latency, uptime, resolver totals, and provider statistics.
+- **Connect Bot:** connect, disconnect, or forget the saved Discord bot token.
+- **Monitoring:** gateway state, active resolver requests, provider health, and filtered runtime events.
+- **Bypass Settings:** adjust resolver and rate-limit settings; manage user and server access lists.
+- **Commands / Servers:** inspect registered commands and connected guilds.
+- **History & Logs:** search resolution history, export CSV, and clear history.
+- **Security:** inspect the admin audit trail and export audit events.
+- **System:** inspect runtime information.
+- **Configuration backup:** export and restore supported settings without exporting secrets.
 
-## Android / Termux installation
+The dashboard is designed for a single bot instance. It is responsive and can be opened in a browser on the same device as the service.
 
-Run these commands in Termux from the repository directory:
+## How it works
+
+1. A user runs `/bypass` with an HTTP or HTTPS URL.
+2. The bot checks access policy and rate limits.
+3. The resolver validates the destination, follows a bounded chain of public redirects, and identifies known providers where possible.
+4. The result and resolution metadata are saved to SQLite.
+5. The bot replies privately with the detected status and destination, when available.
+
+The resolver uses public-address checks and revalidates redirect destinations. It does not automatically complete a provider's human-facing steps.
+
+## Requirements
+
+- Python **3.12 or 3.14** (the CI test matrix covers these versions).
+- A Discord application with a bot user and its token.
+- A machine or Android device that can keep the Python process running.
+- Git, if installing from this repository.
+
+Dependencies are pinned in [`requirements.txt`](requirements.txt).
+
+## Quick start
+
+### 1. Get the source
+
+```bash
+git clone https://github.com/kuroiV/Bot_bypass.git
+cd Bot_bypass
+```
+
+### 2. Create a virtual environment
+
+Linux, macOS, and Termux:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+Windows PowerShell:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+### 3. Configure secrets
+
+```bash
+cp .env.example .env
+```
+
+Generate a strong dashboard password and a Fernet encryption key:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Put the first output in `DASHBOARD_PASSWORD` and the second in `TOKEN_ENCRYPTION_KEY` in `.env`. These are two different secrets; do not reuse one for both.
+
+### 4. Start the application
+
+```bash
+python main.py
+```
+
+Open **http://127.0.0.1:8080** in a browser on the same device. Sign in using any username and the `DASHBOARD_PASSWORD` as the password. Open **Connect Bot**, paste your Discord bot token, and select **Save & Connect Bot**.
+
+The application creates its data directory and SQLite database when it starts.
+
+## Discord setup
+
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications).
+2. Create an application and open its **Bot** page.
+3. Create the bot user if prompted, then copy its token. Treat this token like a password.
+4. Under **OAuth2 → URL Generator**, select the `bot` and `applications.commands` scopes.
+5. Grant only the permissions the bot needs to respond, such as **View Channels**, **Send Messages**, and **Embed Links**. Avoid granting Administrator.
+6. Use the generated URL to invite the bot to your server.
+7. Add the token through the dashboard's **Connect Bot** page.
+
+The bot uses Discord's default intents; it does not require the privileged Message Content intent for these slash commands. Application commands are synchronized when the bot starts.
+
+## Dashboard guide
+
+| Page | What it does |
+|---|---|
+| Overview | At-a-glance gateway and resolver metrics |
+| Connect Bot | Save, connect, disconnect, or forget the bot token |
+| Monitoring | Active requests, provider outcomes, gateway status, and events |
+| Bypass Settings | Resolver limits, rate limits, and access lists |
+| Commands | View the bot's registered slash commands |
+| Servers | View connected guild names, IDs, and member counts |
+| History & Logs | Search/export resolution history and clear it with confirmation |
+| Security | Review and export the administrator audit log |
+| System | View runtime and platform information |
+
+**Disconnect vs. Forget Saved Token**
+- **Disconnect** stops the current bot connection but keeps the encrypted token on disk.
+- **Forget Saved Token** stops the bot and deletes the saved encrypted token file.
+- After disconnecting, restart the application process before connecting again. The current discord.py client instance is not reused after it has been closed.
+
+Monitoring data such as active requests is held in memory and resets when the process restarts. Resolution history, settings, and audit events are stored in SQLite.
+
+## Slash commands
+
+| Command | Description | Access |
+|---|---|---|
+| `/bypass <link>` | Resolve a supported HTTP(S) link | Subject to access policy and rate limits |
+| `/history` | Show your recent resolutions | Your own history |
+| `/providers` | List recognized provider names | Available to bot users |
+| `/stats` | Show aggregate resolver statistics | In a server, requires Manage Server |
+
+Responses are private to the command user. The `/stats` command is restricted to members with **Manage Server** in a guild.
+
+## Supported link detection
+
+The resolver includes recognition for services such as:
+
+- Bitly and TinyURL
+- Linkvertise, Ouo, Work.ink, Lootlinks, and AdFly
+- Cuty, is.gd, and T.LY
+- Rebrandly and Short.io
+- Delta Get Key / Create Key page patterns
+
+Recognition does not guarantee that every link can be resolved. Providers can change their pages, add challenges, or restrict access. A detected Delta page is reported as an intermediate step; the bot does not complete the key workflow for the user.
+
+## Configuration
+
+Copy `.env.example` to `.env`. The main settings are:
+
+| Variable | Default | Description |
+|---|---:|---|
+| `DASHBOARD_HOST` | `127.0.0.1` | Dashboard bind address |
+| `DASHBOARD_PORT` | `8080` | Dashboard port (1–65535) |
+| `DASHBOARD_ALLOW_REMOTE` | `false` | Explicit opt-in for non-loopback binding |
+| `DASHBOARD_PASSWORD` | placeholder | Dashboard password; set a unique value of at least 16 characters |
+| `TOKEN_ENCRYPTION_KEY` | placeholder | Fernet key used to encrypt the saved bot token |
+| `BOT_TOKEN_FILE` | `data/discord-token.enc` | Location of the encrypted bot token |
+| `DATABASE_PATH` | `data/cancer666.sqlite3` | SQLite database location |
+| `RESOLVE_TIMEOUT` | `12` | Resolver timeout in seconds (2–45) |
+| `MAX_REDIRECTS` | `10` | Maximum redirect hops (1–20) |
+| `MAX_RETRIES` | `2` | Retry count for selected temporary HTTP errors (0–5) |
+| `MAX_CONCURRENT_RESOLVES` | `4` | Maximum concurrent resolutions (1–32) |
+| `BYPASS_RATE_LIMIT` | `5` | Requests allowed per user/scope window (1–100) |
+| `BYPASS_RATE_WINDOW` | `60` | Sliding-window duration in seconds (5–3,600) |
+| `LOG_LEVEL` | `INFO` | Python logging level |
+
+Dashboard changes to supported resolver, rate-limit, and access-control settings are persisted in SQLite and override the corresponding environment defaults at runtime. Concurrent capacity and retry budget remain environment-configured.
+
+Do not put quotes around values unless they are part of the intended value. Keep the real `.env` file out of version control.
+
+## Android and Termux
+
+Install the system packages first:
 
 ```bash
 pkg update
 pkg upgrade
 pkg install python rust clang libffi openssl pkg-config git
+```
+
+Then clone and install the project:
+
+```bash
+git clone https://github.com/kuroiV/Bot_bypass.git
+cd Bot_bypass
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip setuptools wheel
@@ -55,48 +225,73 @@ python -m pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Edit `.env` and set two independent secrets. Generate them with:
-
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(32))"
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-```
-
-Use the first output for `DASHBOARD_PASSWORD` and the second for `TOKEN_ENCRYPTION_KEY`. Keep both private and do not commit `.env`. Then start the service:
+Edit `.env` and set the two secrets described in [Quick start](#3-configure-secrets). Start the service:
 
 ```bash
 python main.py
 ```
 
-Open `http://127.0.0.1:8080` in the Android browser on the same device. Keep the Termux session running while the bot is online. To stop it cleanly, press `Ctrl+C`. After a Termux package upgrade, activate the virtual environment and rerun `python -m pip install -r requirements.txt` if imports are missing.
+Open **http://127.0.0.1:8080** in the Android browser on the same device. Keep Termux running while the bot is online; press `Ctrl+C` in the terminal to stop it cleanly.
 
-If installation of `cryptography` or `aiohttp` fails, first update Termux packages and ensure the build dependencies above are installed. Do not work around a failed TLS/crypto dependency by disabling certificate verification.
+If a native dependency fails to build, update Termux and confirm the build packages above are installed. Do not disable TLS certificate verification to work around installation problems.
 
-## Deployment configuration
+## Data and backups
 
-Startup validates environment-driven limits and exits with a clear error if values are outside the supported range:
+- SQLite stores resolution history, dashboard settings, and audit events.
+- The saved Discord token is encrypted separately in `BOT_TOKEN_FILE`.
+- Configuration export intentionally excludes the Discord token, dashboard password, and encryption key.
+- Use the dashboard's configuration backup feature for supported settings.
+- Back up the SQLite database and encrypted token file separately if you need to preserve the full installation.
 
-- `RESOLVE_TIMEOUT`: 2–45 seconds (finite number).
-- `MAX_REDIRECTS`: 1–20.
-- `MAX_RETRIES`: 0–5.
-- `MAX_CONCURRENT_RESOLVES`: 1–32.
-- `BYPASS_RATE_LIMIT`: 1–100 requests.
-- `BYPASS_RATE_WINDOW`: 5–3,600 seconds.
+**Keep a secure copy of `TOKEN_ENCRYPTION_KEY`.** If it is lost or changed, the existing encrypted token cannot be decrypted. Store backups somewhere private and never commit them to Git.
 
-Keep the dashboard bound to `127.0.0.1` unless it is behind a trusted HTTPS reverse proxy. Non-loopback binding requires the explicit `DASHBOARD_ALLOW_REMOTE=true` opt-in. `DASHBOARD_PORT` must be from 1 to 65535. The application itself does not terminate TLS.
+## Security notes
 
-## Discord invite
+- The dashboard binds to `127.0.0.1` by default.
+- Remote binding requires `DASHBOARD_ALLOW_REMOTE=true`. Only enable it behind a trusted HTTPS reverse proxy; this application does not terminate TLS itself.
+- Do not expose the dashboard directly to the public internet.
+- Dashboard authentication uses HTTP Basic authentication, requires a password of at least 16 characters, and temporarily locks out a client after repeated failed attempts.
+- State-changing dashboard requests enforce same-origin protections. Security headers are applied to dashboard responses.
+- Discord bot tokens are encrypted at rest and are not sent back to the browser.
+- The resolver restricts destinations to public IP addresses and validates redirect targets to reduce SSRF risk.
+- Never share your Discord token, dashboard password, encryption key, database, or unredacted logs publicly.
 
-Invite the application with the `bot` and `applications.commands` scopes. Grant only the permissions it needs. Slash commands: `/bypass`, `/history`, `/providers`, and `/stats`.
+## Troubleshooting
 
-## Resolver limits
+| Problem | What to check |
+|---|---|
+| Dashboard does not open | Confirm the process is running and the address/port match `DASHBOARD_HOST` and `DASHBOARD_PORT`. |
+| Login is rejected | Check `DASHBOARD_PASSWORD` in `.env`; use at least 16 characters and restart after changing it. |
+| Bot does not connect | Confirm the token is current, the bot was added to the server, and the device has internet access. |
+| Slash commands are missing | Check startup logs for command-sync errors; allow Discord a little time to update commands. |
+| Saved token cannot be loaded | Confirm `TOKEN_ENCRYPTION_KEY` is unchanged and the encrypted token file is present. |
+| Python package installation fails on Termux | Update Termux packages and install the listed compiler and library dependencies before retrying pip. |
+| A link stops at an intermediate page | The provider may require login, ads, CAPTCHA, a key, or human verification that this resolver does not automate. |
 
-The resolver follows bounded public HTTP redirects, retries temporary HTTP 429/500/502/503/504 responses up to `MAX_RETRIES` (default 2), honors a capped numeric `Retry-After`, identifies known providers, and classifies Delta Get Key / Create Key pages. It does not automate CAPTCHA, account login, ad completion, or human-verification gates.
+For a useful bug report, include the operating system, Python version, the relevant error message, and steps to reproduce. **Remove tokens, passwords, private URLs, and personal identifiers first.**
 
-## Security
+## Limitations
 
-- Keep `.env`, `TOKEN_ENCRYPTION_KEY`, and `DASHBOARD_PASSWORD` private.
-- Back up the encryption key securely. Without it, saved tokens cannot be decrypted.
-- The dashboard uses HTTP Basic authentication and requires a password of at least 16 characters, with a per-client temporary lockout after five failed attempts (60 seconds). Lockout state is in memory and resets when the process restarts.
-- Use HTTPS for remote access. The dashboard is intended to bind to localhost by default; avoid exposing it directly to the public internet.
-- Never commit real Discord tokens or `.env`.
+- One Discord bot instance per application process.
+- No multi-bot management.
+- No automated CAPTCHA solving, account login, advertisement completion, or human-verification bypass.
+- No dashboard controls for editing slash-command definitions or restarting the process.
+- Provider behavior can change independently of this project; successful detection is not guaranteed for every URL.
+
+---
+
+## Development checks
+
+The GitHub Actions workflow runs the automated test suite on Python 3.12 and 3.14, checks installed dependency consistency with `pip check`, and compiles the Python source.
+
+Run the tests locally with:
+
+```bash
+python -m unittest discover -s tests -v
+python -m compileall -q .
+python -m pip check
+```
+
+## License
+
+No license file is currently declared. All rights and permissions remain with the repository owner unless a license is added.
