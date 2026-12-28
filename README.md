@@ -22,7 +22,7 @@ The token is encrypted on the server and written to `data/discord-token.enc` wit
 ## Dashboard
 
 - **Overview:** connection status, server count, latency, uptime, and request totals.
-- **Connect Bot:** securely save and connect a Discord bot token.
+- **Connect Bot:** securely save and connect a Discord bot token; **Disconnect** keeps the encrypted token for reconnecting after restart, while **Forget Saved Token** stops the bot and permanently deletes the saved token file.
 - **Monitoring:** live runtime status and recent log events.
 - **Bypass Settings:** view active resolver limits (edit `.env` and restart the process to change them).
 - **Commands:** view the registered slash commands.
