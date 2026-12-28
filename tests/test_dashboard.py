@@ -169,7 +169,7 @@ class DashboardSecurityTests(unittest.TestCase):
         self.assertIn('id="ratewindow"', PAGE)
         self.assertIn('id="blockedrows"', PAGE)
         self.assertIn("saveResolverSettings()", PAGE)
-        self.assertIn("rate_limit,rate_window", PAGE)
+        self.assertIn("rate_window=Number", PAGE)
         self.assertIn("d.rate_limited", PAGE)
 
     def test_dashboard_exposes_monitoring_severity_filter(self):
