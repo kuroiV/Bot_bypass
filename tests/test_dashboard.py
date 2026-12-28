@@ -691,6 +691,30 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_handler_errors_keep_dashboard_security_headers(self):
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+
+        async def scenario():
+            credential = base64.b64encode(b"admin:a-long-test-password").decode()
+            request = make_mocked_request(
+                "GET", "/",
+                headers={"Authorization": "Basic " + credential},
+            )
+
+            async def handler(_request):
+                raise RuntimeError("sensitive internal detail")
+
+            response = await dashboard.auth_middleware(request, handler)
+            self.assertEqual(response.status, 500)
+            self.assertEqual(response.text, "Internal server error.")
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+            self.assertEqual(response.headers["X-Frame-Options"], "DENY")
+            self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
+            self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+
+        asyncio.run(scenario())
+
     def test_authentication_adds_security_headers(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
