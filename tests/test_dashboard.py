@@ -64,6 +64,12 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_dashboard_exposes_monitoring_severity_filter(self):
+        from dashboard import PAGE
+        self.assertIn('id="loglevel"', PAGE)
+        self.assertIn('function renderLogs()', PAGE)
+        self.assertIn('eventItems=Array.isArray(d.events)?d.events:[];renderLogs()', PAGE)
+
     def test_dashboard_exposes_forget_token_control(self):
         from dashboard import PAGE
         self.assertIn('forgetSavedToken()', PAGE)
