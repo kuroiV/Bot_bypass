@@ -27,7 +27,7 @@ The token is encrypted on the server and written to `data/discord-token.enc` wit
 - **Bypass Settings:** view active resolver limits (edit `.env` and restart the process to change them).
 - **Commands:** view the registered slash commands.
 - **Servers:** view guild names, IDs, and member counts.
-- **History & Logs:** inspect recent resolver history.
+- **History & Logs:** inspect recent resolver history and clear it with an explicit confirmation (also resets usage totals).
 - **Security / System:** review security notes and runtime information.
 
 This build manages **one bot instance**. Multi-bot management, editable provider toggles, command editing, and dashboard-triggered process restart are not implemented. After using **Disconnect**, restart `python main.py` in the terminal before connecting a bot again; this avoids attempting to reuse a closed discord.py client instance. The encrypted token remains saved, so it will reconnect automatically after restart.
