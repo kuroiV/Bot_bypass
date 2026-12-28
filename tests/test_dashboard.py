@@ -30,9 +30,50 @@ class DashboardSecurityTests(unittest.TestCase):
             "TOKEN_ENCRYPTION_KEY": key.decode(),
             "DASHBOARD_HOST": "127.0.0.1",
             "DASHBOARD_PORT": "8080",
+            "DASHBOARD_ALLOW_REMOTE": "false",
         }
         with patch.dict(os.environ, env, clear=False):
             return Dashboard(Dummy(), Dummy())
+
+    def test_remote_dashboard_binding_requires_explicit_opt_in(self):
+        env = {
+            "DASHBOARD_HOST": "0.0.0.0",
+            "DASHBOARD_PORT": "8080",
+            "DASHBOARD_ALLOW_REMOTE": "false",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            with self.assertRaisesRegex(ValueError, "DASHBOARD_ALLOW_REMOTE=true"):
+                Dashboard(Dummy(), Dummy())
+
+    def test_remote_dashboard_binding_accepts_explicit_opt_in(self):
+        env = {
+            "DASHBOARD_HOST": "0.0.0.0",
+            "DASHBOARD_PORT": "8080",
+            "DASHBOARD_ALLOW_REMOTE": "true",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            dashboard = Dashboard(Dummy(), Dummy())
+            self.assertEqual(dashboard.host, "0.0.0.0")
+
+    def test_dashboard_port_must_be_valid(self):
+        for port in ("0", "65536", "not-a-port"):
+            with self.subTest(port=port):
+                env = {"DASHBOARD_HOST": "127.0.0.1", "DASHBOARD_PORT": port}
+                with patch.dict(os.environ, env, clear=False):
+                    with self.assertRaisesRegex(ValueError, "DASHBOARD_PORT"):
+                        Dashboard(Dummy(), Dummy())
+
+    def test_localhost_and_ipv6_loopback_need_no_remote_opt_in(self):
+        for host in ("localhost", "::1", "127.0.0.1"):
+            with self.subTest(host=host):
+                env = {
+                    "DASHBOARD_HOST": host,
+                    "DASHBOARD_PORT": "8080",
+                    "DASHBOARD_ALLOW_REMOTE": "false",
+                }
+                with patch.dict(os.environ, env, clear=False):
+                    dashboard = Dashboard(Dummy(), Dummy())
+                    self.assertEqual(dashboard.host, host)
 
     def test_dashboard_clear_history_resets_store(self):
         key = Fernet.generate_key()
