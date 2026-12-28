@@ -71,6 +71,8 @@ class DashboardSecurityTests(unittest.TestCase):
             response = await dashboard.auth_middleware(request, handler)
             self.assertEqual(response.status, 403)
 
+        asyncio.run(scenario())
+
     def test_authentication_adds_security_headers(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
@@ -89,6 +91,8 @@ class DashboardSecurityTests(unittest.TestCase):
             self.assertEqual(response.headers["X-Frame-Options"], "DENY")
             self.assertEqual(response.headers["Cache-Control"], "no-store")
             self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+
+        asyncio.run(scenario())
 
     def test_authentication_rejects_wrong_password(self):
         key = Fernet.generate_key()
