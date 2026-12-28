@@ -146,6 +146,7 @@ class Dashboard:
         self.started_at: float | None = None
         self.connect_lock = asyncio.Lock()
         self.auth_failures = {}
+        self.auth_last_seen = {}
         self.auth_lockout_seconds = 60
         self.auth_max_attempts = 5
         self.last_error = None
@@ -163,10 +164,11 @@ class Dashboard:
         now = time.monotonic() if now is None else now
         expired = [
             key for key, (attempts, locked_until) in self.auth_failures.items()
-            if locked_until <= now and attempts == 0
+            if locked_until <= now and now - self.auth_last_seen.get(key, now) > 900
         ]
         for key in expired:
             self.auth_failures.pop(key, None)
+            self.auth_last_seen.pop(key, None)
         # Bound memory even if many distinct clients send invalid credentials.
         if len(self.auth_failures) > 2048:
             for key in list(self.auth_failures):
@@ -182,6 +184,7 @@ class Dashboard:
         client_key = request.remote or "unknown"
         now = time.monotonic()
         self._prune_auth_failures(now)
+        self.auth_last_seen[client_key] = now
         attempts, locked_until = self.auth_failures.get(client_key, (0, 0.0))
         if locked_until > now:
             response = web.Response(status=429, text="Too many login attempts. Try again later.", headers={"Retry-After": str(max(1, int(locked_until - now)))})
@@ -215,6 +218,7 @@ class Dashboard:
                 )
             else:
                 self.auth_failures.pop(client_key, None)
+                self.auth_last_seen.pop(client_key, None)
                 request["dashboard_actor"] = username
 
         # Browser POST requests must originate from this dashboard's own host.
