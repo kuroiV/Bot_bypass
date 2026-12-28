@@ -17,7 +17,7 @@ Discord slash-command bot with an authenticated web control center for connectin
 7. Open `http://127.0.0.1:8080` and sign in (any username; use the dashboard password).
 8. Open **Connect Bot**, paste the Discord Bot Token, and press **Save & Connect Bot**.
 
-The token is encrypted on the server and written to `data/discord-token.enc` with owner-only file permissions where supported. It is never returned to the browser. The dashboard does not auto-start a saved token after a process restart; connect it from the dashboard.
+The token is encrypted on the server and written to `data/discord-token.enc` with owner-only file permissions where supported. It is never returned to the browser. On process startup, the dashboard attempts to reconnect the saved encrypted token automatically. If the token is invalid or the encryption key changed, connect again from the dashboard.
 
 ## Dashboard
 
@@ -30,7 +30,7 @@ The token is encrypted on the server and written to `data/discord-token.enc` wit
 - **History & Logs:** inspect recent resolver history.
 - **Security / System:** review security notes and runtime information.
 
-This build manages **one bot instance**. Multi-bot management, editable provider toggles, command editing, and dashboard-triggered process restart are not implemented. After using **Disconnect**, restart `python main.py` in the terminal before connecting a bot again; this avoids attempting to reuse a closed discord.py client instance.
+This build manages **one bot instance**. Multi-bot management, editable provider toggles, command editing, and dashboard-triggered process restart are not implemented. After using **Disconnect**, restart `python main.py` in the terminal before connecting a bot again; this avoids attempting to reuse a closed discord.py client instance. The encrypted token remains saved, so it will reconnect automatically after restart.
 
 ## Android / Termux
 
