@@ -239,9 +239,9 @@ class Dashboard:
 
     async def disconnect(self, request):
         async with self.connect_lock:
-            if not self.bot.is_closed():
-                await self.bot.close()
             if self.bot_task and not self.bot_task.done():
+                if not self.bot.is_closed():
+                    await self.bot.close()
                 try:
                     await asyncio.wait_for(self.bot_task, timeout=10)
                 except asyncio.TimeoutError:
@@ -249,9 +249,13 @@ class Dashboard:
                     await asyncio.gather(self.bot_task, return_exceptions=True)
                 except Exception:
                     pass
-            self.started_at = None
-            self.bot_was_closed = True
-            log.info("Discord bot disconnected from dashboard")
+                self.bot_was_closed = True
+                self.started_at = None
+                log.info("Discord bot disconnected from dashboard")
+            elif self.bot_task is None:
+                log.info("Disconnect requested while no bot was running")
+            else:
+                self.started_at = None
         return web.json_response({"ok": True, "message": "Bot disconnected. Restart python main.py before connecting it again."})
 
     async def history(self, request):
