@@ -37,7 +37,7 @@ class AccessPolicyTests(unittest.TestCase):
             AccessPolicy(whitelist_users=[str(10**16 + n) for n in range(501)])
 
     def test_comma_and_newline_separated_ids(self):
-        policy = AccessPolicy(whitelist_users="12345678901234567,\\n22345678901234567")
+        policy = AccessPolicy(whitelist_users="12345678901234567,\n22345678901234567")
         self.assertEqual(len(policy.whitelist_users), 2)
 
 
