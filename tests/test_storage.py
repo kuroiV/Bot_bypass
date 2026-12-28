@@ -94,5 +94,39 @@ class StoreDashboardTests(unittest.TestCase):
             asyncio.run(scenario())
 
 
+
+    def test_provider_health_uses_real_last_24_hour_outcomes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(str(Path(directory) / "health.sqlite3"))
+
+            async def scenario():
+                await store.initialize()
+                for status in ("RESOLVED", "RESOLVED", "HTTP_503"):
+                    await store.add_resolution(
+                        user_id=1, guild_id=None,
+                        original_url="https://short.example/a",
+                        destination_url="https://example.com/final",
+                        provider="Example", status=status,
+                        redirect_count=1, duration_ms=100,
+                    )
+                await store.add_resolution(
+                    user_id=1, guild_id=None,
+                    original_url="https://other.example/a",
+                    destination_url="https://example.com/final",
+                    provider="NewProvider", status="RESOLVED",
+                    redirect_count=1, duration_ms=80,
+                )
+                stats = await store.stats()
+                health = {row["provider"]: row for row in stats["provider_health"]}
+                self.assertEqual(health["Example"]["attempts_24h"], 3)
+                self.assertEqual(health["Example"]["successful_24h"], 2)
+                self.assertEqual(health["Example"]["failed_24h"], 1)
+                self.assertEqual(health["Example"]["success_rate_24h"], 66.7)
+                self.assertEqual(health["Example"]["health"], "DEGRADED")
+                self.assertEqual(health["Example"]["last_status"], "HTTP_503")
+                self.assertEqual(health["NewProvider"]["health"], "INSUFFICIENT_DATA")
+
+            asyncio.run(scenario())
+
 if __name__ == "__main__":
     unittest.main()
