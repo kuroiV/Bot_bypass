@@ -252,20 +252,48 @@ async def run_services():
     await store.initialize()
     saved = await store.get_settings()
     try:
-        bypass_limiter.configure(
-            int(saved.get("rate_limit", BYPASS_RATE_LIMIT)),
-            int(saved.get("rate_window", BYPASS_RATE_WINDOW)),
+        saved_timeout = float(saved.get("timeout", TIMEOUT))
+        saved_redirects = int(saved.get("max_redirects", MAX_REDIRECTS))
+        saved_rate_limit = int(saved.get("rate_limit", BYPASS_RATE_LIMIT))
+        saved_rate_window = int(saved.get("rate_window", BYPASS_RATE_WINDOW))
+        policy_values = {
+            key: json.loads(saved.get(key, "[]"))
+            for key in (
+                "whitelist_users", "whitelist_guilds",
+                "blacklist_users", "blacklist_guilds",
+            )
+        }
+        if any(
+            not isinstance(value, list) or any(not isinstance(item, str) for item in value)
+            for value in policy_values.values()
+        ):
+            raise ValueError("Persisted access-control lists must be arrays of strings")
+        validate_runtime_config(
+            timeout=saved_timeout,
+            max_redirects=saved_redirects,
+            max_retries=MAX_RETRIES,
+            max_concurrent=MAX_CONCURRENT,
+            rate_limit=saved_rate_limit,
+            rate_window=saved_rate_window,
         )
-        access_policy.configure(
-            json.loads(saved.get("whitelist_users", "[]")),
-            json.loads(saved.get("whitelist_guilds", "[]")),
-            json.loads(saved.get("blacklist_users", "[]")),
-            json.loads(saved.get("blacklist_guilds", "[]")),
-        )
-        resolver.timeout = float(saved.get("timeout", TIMEOUT))
-        resolver.max_redirects = int(saved.get("max_redirects", MAX_REDIRECTS))
-    except (TypeError, ValueError):
+        candidate_policy = AccessPolicy(**policy_values)
+        candidate_limiter = SlidingWindowRateLimiter(saved_rate_limit, saved_rate_window)
+    except (TypeError, ValueError, OverflowError, json.JSONDecodeError):
         log.warning("Invalid persisted runtime settings; using environment defaults")
+        saved_timeout = TIMEOUT
+        saved_redirects = MAX_REDIRECTS
+        candidate_policy = AccessPolicy()
+        candidate_limiter = SlidingWindowRateLimiter(
+            BYPASS_RATE_LIMIT, BYPASS_RATE_WINDOW
+        )
+
+    # Apply only after every persisted value has passed validation.
+    resolver.timeout = saved_timeout
+    resolver.max_redirects = saved_redirects
+    bypass_limiter.configure(
+        candidate_limiter.limit, candidate_limiter.window_seconds
+    )
+    access_policy.configure(**candidate_policy.snapshot())
     dashboard = Dashboard(bot, store, resolver, request_monitor, bypass_limiter, access_policy)
     await dashboard.run()
 
