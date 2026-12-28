@@ -26,6 +26,10 @@ class URLValidationTests(unittest.TestCase):
         with self.assertRaises(ResolverError):
             normalize_url("https://bit.ly:8443/path")
 
+    def test_rejects_control_characters(self):
+        with self.assertRaisesRegex(ResolverError, "control characters"):
+            normalize_url("https://bit.ly/a\nLocation: http://127.0.0.1")
+
 
 class PublicOnlyResolverTests(unittest.IsolatedAsyncioTestCase):
     async def test_resolves_public_ipv4_and_deduplicates(self):
@@ -66,6 +70,27 @@ class PublicOnlyResolverTests(unittest.IsolatedAsyncioTestCase):
         with patch("asyncio.get_running_loop", return_value=loop):
             with self.assertRaisesRegex(OSError, "non-public"):
                 await PublicOnlyResolver().resolve("ipv6.example", 443)
+
+    async def test_rejects_malformed_dns_address(self):
+        from unittest.mock import AsyncMock, patch
+        import socket
+
+        loop = type("Loop", (), {})()
+        loop.getaddrinfo = AsyncMock(return_value=[
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("not-an-ip", 443)),
+        ])
+        with patch("asyncio.get_running_loop", return_value=loop):
+            with self.assertRaisesRegex(OSError, "invalid address"):
+                await PublicOnlyResolver().resolve("malformed.example", 443)
+
+    async def test_rejects_empty_dns_answer(self):
+        from unittest.mock import AsyncMock, patch
+
+        loop = type("Loop", (), {})()
+        loop.getaddrinfo = AsyncMock(return_value=[])
+        with patch("asyncio.get_running_loop", return_value=loop):
+            with self.assertRaisesRegex(OSError, "No public IP"):
+                await PublicOnlyResolver().resolve("empty.example", 443)
 
     async def test_dns_failure_is_sanitized(self):
         from unittest.mock import AsyncMock, patch
