@@ -30,7 +30,7 @@ The token is encrypted on the server and written to `data/discord-token.enc` wit
 - **Commands:** view the registered slash commands.
 - **Servers:** view guild names, IDs, and member counts.
 - **History & Logs:** search recent resolver history, export it as CSV, and clear it with an explicit confirmation (also resets usage totals).
-- **Security:** review security notes and the persistent admin audit log (actor, action, target, and sanitized details). Successful token connect/disconnect/forget, runtime/access settings updates, and history clearing are recorded. The log excludes token values, credentials, and raw access-control IDs; it retains the latest 1,000 events.
+- **Security:** review security notes and the persistent admin audit log (actor, action, target, and sanitized details). Successful token connect/disconnect/forget, runtime/access settings updates, and history clearing are recorded. The log excludes token values, credentials, and raw access-control IDs; it retains the latest 1,000 events. Search and filter audit entries in the dashboard and export them as a CSV file.
 - **System:** review runtime information.
 
 This build manages **one bot instance**. Multi-bot management, editable provider toggles, command editing, and dashboard-triggered process restart are not implemented. After using **Disconnect**, restart `python main.py` in the terminal before connecting a bot again; this avoids attempting to reuse a closed discord.py client instance. The encrypted token remains saved, so it will reconnect automatically after restart.
