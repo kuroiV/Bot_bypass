@@ -68,6 +68,90 @@ class ResolverConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             LinkResolver(timeout=0)
 
+    def test_retry_count_is_bounded(self):
+        with self.assertRaises(ValueError):
+            LinkResolver(max_retries=6)
+
+    def test_retry_after_is_capped(self):
+        class Response:
+            headers = {"Retry-After": "90"}
+        self.assertEqual(LinkResolver._retry_delay(Response(), 0), 2.0)
+
+    def test_retry_after_invalid_uses_backoff(self):
+        class Response:
+            headers = {"Retry-After": "not-a-number"}
+        self.assertEqual(LinkResolver._retry_delay(Response(), 1), 0.5)
+
+
+class ResolverRetryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_retries_503_then_resolves(self):
+        from unittest.mock import patch, AsyncMock
+        from resolver import Resolution
+
+        class Response:
+            def __init__(self, status, headers=None):
+                self.status = status
+                self.headers = headers or {}
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+
+        class Session:
+            def __init__(self, *args, **kwargs):
+                self.responses = [Response(503), Response(200)]
+                self.calls = 0
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            def get(self, *args, **kwargs):
+                self.calls += 1
+                return self.responses.pop(0)
+
+        session = Session()
+        resolver = LinkResolver(max_retries=2)
+        with patch("resolver.aiohttp.ClientSession", return_value=session), \\
+             patch("resolver.aiohttp.TCPConnector"), \\
+             patch("resolver.aiohttp.ClientTimeout"), \\
+             patch("resolver.asyncio.sleep", new_callable=AsyncMock) as sleep:
+            result = await resolver.resolve("https://bit.ly/example")
+        self.assertEqual(result.status, "RESOLVED")
+        self.assertEqual(session.calls, 2)
+        sleep.assert_awaited_once()
+
+    async def test_returns_http_429_after_retry_budget(self):
+        from unittest.mock import patch, AsyncMock
+
+        class Response:
+            status = 429
+            headers = {"Retry-After": "0"}
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+
+        class Session:
+            def __init__(self, *args, **kwargs):
+                self.calls = 0
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            def get(self, *args, **kwargs):
+                self.calls += 1
+                return Response()
+
+        session = Session()
+        resolver = LinkResolver(max_retries=2)
+        with patch("resolver.aiohttp.ClientSession", return_value=session), \\
+             patch("resolver.aiohttp.TCPConnector"), \\
+             patch("resolver.aiohttp.ClientTimeout"), \\
+             patch("resolver.asyncio.sleep", new_callable=AsyncMock):
+            result = await resolver.resolve("https://bit.ly/example")
+        self.assertEqual(result.status, "HTTP_429")
+        self.assertEqual(session.calls, 3)
+
 
 if __name__ == "__main__":
     unittest.main()
