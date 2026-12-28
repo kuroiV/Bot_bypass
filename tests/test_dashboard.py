@@ -163,6 +163,56 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_dashboard_access_policy_applies_and_persists(self):
+        from access_control import AccessPolicy
+        from unittest.mock import AsyncMock
+
+        class StoreWithSettings:
+            def __init__(self):
+                self.values = None
+            async def set_settings(self, values):
+                self.values = values
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+        dashboard.access_policy = AccessPolicy()
+        dashboard.store = StoreWithSettings()
+
+        async def scenario():
+            request = type("Request", (), {
+                "json": AsyncMock(return_value={
+                    "whitelist_users": ["12345678901234567"],
+                    "whitelist_guilds": ["22345678901234567"],
+                    "blacklist_users": ["32345678901234567"],
+                    "blacklist_guilds": ["42345678901234567"],
+                })
+            })()
+            response = await dashboard.update_settings(request)
+            self.assertEqual(response.status, 200)
+            self.assertEqual(dashboard.access_policy.decision("12345678901234567"), "ALLOW_USER")
+            self.assertEqual(dashboard.access_policy.decision("32345678901234567"), "DENY_USER")
+            self.assertEqual(dashboard.access_policy.decision("99999999999999999", "42345678901234567"), "DENY_GUILD")
+            self.assertEqual(json.loads(dashboard.store.values["whitelist_users"]), ["12345678901234567"])
+
+            bad = type("Request", (), {
+                "json": AsyncMock(return_value={"blacklist_users": ["invalid-id"]})
+            })()
+            from aiohttp import web
+            with self.assertRaises(web.HTTPBadRequest):
+                await dashboard.update_settings(bad)
+
+        import json
+        asyncio.run(scenario())
+
+    def test_dashboard_exposes_access_control_editor(self):
+        from dashboard import PAGE
+        self.assertIn('id="allowusers"', PAGE)
+        self.assertIn('id="allowguilds"', PAGE)
+        self.assertIn('id="denyusers"', PAGE)
+        self.assertIn('id="denyguilds"', PAGE)
+        self.assertIn("saveAccessPolicy()", PAGE)
+        self.assertIn("whitelist_users", PAGE)
+        self.assertIn("blacklist_guilds", PAGE)
+
     def test_dashboard_exposes_rate_limit_manager(self):
         from dashboard import PAGE
         self.assertIn('id="ratelimit"', PAGE)
