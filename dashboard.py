@@ -459,6 +459,20 @@ class Dashboard:
             raise web.HTTPBadRequest(text="Request body must be valid JSON.")
         if not isinstance(data, dict):
             raise web.HTTPBadRequest(text="Settings must be a JSON object.")
+        allowed_fields = {
+            "timeout", "max_redirects", "rate_limit", "rate_window",
+            "whitelist_users", "whitelist_guilds", "blacklist_users", "blacklist_guilds",
+        }
+        if set(data) - allowed_fields:
+            raise web.HTTPBadRequest(text="Settings contain unsupported fields.")
+        for key in ("max_redirects", "rate_limit", "rate_window"):
+            if key in data and type(data[key]) is not int:
+                raise web.HTTPBadRequest(text=f"{key} must be an integer.")
+        if "timeout" in data:
+            timeout_value = data["timeout"]
+            if (isinstance(timeout_value, bool) or not isinstance(timeout_value, (int, float))
+                    or not math.isfinite(timeout_value)):
+                raise web.HTTPBadRequest(text="timeout must be a finite number.")
 
         timeout = self.resolver.timeout if self.resolver else float(os.getenv("RESOLVE_TIMEOUT", "12"))
         max_redirects = self.resolver.max_redirects if self.resolver else int(os.getenv("MAX_REDIRECTS", "10"))
