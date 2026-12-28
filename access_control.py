@@ -20,7 +20,7 @@ class AccessPolicy:
         if values is None:
             return set()
         if isinstance(values, str):
-            values = re.split(r"[,\\s]+", values)
+            values = re.split(r"[,\s]+", values)
         result = set()
         for value in values:
             item = str(value).strip()
