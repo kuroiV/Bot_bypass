@@ -116,6 +116,7 @@ class Dashboard:
         self.encryption_key = os.getenv("TOKEN_ENCRYPTION_KEY", "")
         self.token_path = Path(os.getenv("BOT_TOKEN_FILE", "data/discord-token.enc"))
         self.bot_task: asyncio.Task | None = None
+        self.bot_was_closed = False
         self.started_at: float | None = None
         self.connect_lock = asyncio.Lock()
 
@@ -175,6 +176,8 @@ class Dashboard:
         })
 
     async def _start_bot(self, token: str):
+        if self.bot_was_closed or self.bot.is_closed():
+            raise web.HTTPConflict(text="This bot process has been stopped. Restart python main.py before connecting again.")
         if self.bot_task and not self.bot_task.done():
             if self.bot.is_ready():
                 raise web.HTTPConflict(text="A bot is already connected.")
@@ -247,8 +250,9 @@ class Dashboard:
                 except Exception:
                     pass
             self.started_at = None
+            self.bot_was_closed = True
             log.info("Discord bot disconnected from dashboard")
-        return web.json_response({"ok": True, "message": "Bot disconnected."})
+        return web.json_response({"ok": True, "message": "Bot disconnected. Restart python main.py before connecting it again."})
 
     async def history(self, request):
         items = await self.store.recent_history(limit=100)
