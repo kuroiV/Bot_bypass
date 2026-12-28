@@ -1,0 +1,73 @@
+import asyncio
+import base64
+import os
+import unittest
+from unittest.mock import patch
+
+from aiohttp.test_utils import make_mocked_request
+from cryptography.fernet import Fernet
+
+from dashboard import Dashboard
+
+
+class Dummy:
+    pass
+
+
+class DashboardSecurityTests(unittest.TestCase):
+    def make_dashboard(self, password, key):
+        env = {
+            "DASHBOARD_PASSWORD": password,
+            "TOKEN_ENCRYPTION_KEY": key.decode(),
+            "DASHBOARD_HOST": "127.0.0.1",
+            "DASHBOARD_PORT": "8080",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            return Dashboard(Dummy(), Dummy())
+
+    def test_fernet_key_is_accepted(self):
+        key = Fernet.generate_key()
+        dashboard = self.make_dashboard("a-long-test-password", key)
+        encrypted = dashboard._fernet().encrypt(b"bot-token")
+        self.assertEqual(dashboard._fernet().decrypt(encrypted), b"bot-token")
+
+    def test_authentication_accepts_correct_password(self):
+        key = Fernet.generate_key()
+        dashboard = self.make_dashboard("a-long-test-password", key)
+
+        async def scenario():
+            credential = base64.b64encode(b"admin:a-long-test-password").decode()
+            request = make_mocked_request(
+                "GET", "/", headers={"Authorization": "Basic " + credential}
+            )
+
+            async def handler(_request):
+                from aiohttp import web
+                return web.Response(text="ok")
+
+            response = await dashboard.auth_middleware(request, handler)
+            self.assertEqual(response.status, 200)
+
+        asyncio.run(scenario())
+
+    def test_authentication_rejects_wrong_password(self):
+        key = Fernet.generate_key()
+        dashboard = self.make_dashboard("a-long-test-password", key)
+
+        async def scenario():
+            credential = base64.b64encode(b"admin:wrong-password").decode()
+            request = make_mocked_request(
+                "GET", "/", headers={"Authorization": "Basic " + credential}
+            )
+
+            async def handler(_request):
+                self.fail("Handler must not run for invalid credentials")
+
+            response = await dashboard.auth_middleware(request, handler)
+            self.assertEqual(response.status, 401)
+
+        asyncio.run(scenario())
+
+
+if __name__ == "__main__":
+    unittest.main()
