@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sqlite3
 from pathlib import Path
 
@@ -78,6 +79,38 @@ class Store:
                 )
             """)
             db.execute("CREATE INDEX IF NOT EXISTS idx_audit_events_id ON audit_events(id DESC)")
+
+    async def backup(self, destination_path: str):
+        """Create a consistent SQLite backup, including committed WAL data."""
+        destination = Path(destination_path)
+        if destination.resolve() == self.path.resolve():
+            raise ValueError("Backup destination must differ from the live database.")
+        async with self._lock:
+            await asyncio.to_thread(self._backup_sync, destination)
+
+    def _backup_sync(self, destination: Path):
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_name(destination.name + ".tmp")
+        source_db = target_db = None
+        try:
+            temporary.unlink(missing_ok=True)
+            source_db = self._connect()
+            target_db = sqlite3.connect(temporary, timeout=10)
+            source_db.backup(target_db)
+            check = target_db.execute("PRAGMA quick_check").fetchone()
+            if check is None or check[0] != "ok":
+                raise sqlite3.DatabaseError("SQLite backup integrity check failed.")
+            target_db.close()
+            target_db = None
+            source_db.close()
+            source_db = None
+            os.replace(temporary, destination)
+        finally:
+            if target_db is not None:
+                target_db.close()
+            if source_db is not None:
+                source_db.close()
+            temporary.unlink(missing_ok=True)
 
     async def add_resolution(self, user_id, guild_id, original_url,
                              destination_url, provider, status, redirect_count,
