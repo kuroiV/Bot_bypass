@@ -514,6 +514,26 @@ class DashboardSecurityTests(unittest.TestCase):
             with self.assertRaises(web.HTTPBadRequest):
                 await dashboard.import_config(bad_key)
 
+            invalid_version_type = type("Request", (), {
+                "json": AsyncMock(return_value={"format": "bot-bypass-config", "version": True, "settings": {}}),
+                "get": lambda self, key, default=None: default,
+            })()
+            with self.assertRaises(web.HTTPBadRequest):
+                await dashboard.import_config(invalid_version_type)
+            for invalid_settings in (
+                {"max_redirects": True},
+                {"max_redirects": 3.5},
+                {"rate_limit": False},
+                {"timeout": float("nan")},
+                {"timeout": float("inf")},
+            ):
+                invalid_numeric = type("Request", (), {
+                    "json": AsyncMock(return_value={"format": "bot-bypass-config", "version": 1, "settings": invalid_settings}),
+                    "get": lambda self, key, default=None: default,
+                })()
+                with self.assertRaises(web.HTTPBadRequest):
+                    await dashboard.import_config(invalid_numeric)
+
         asyncio.run(scenario())
 
     def test_dashboard_exposes_configuration_backup_controls(self):
