@@ -64,6 +64,22 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_dashboard_records_unexpected_bot_task_exit(self):
+        key = Fernet.generate_key()
+        dashboard = self.make_dashboard("a-long-test-password", key)
+
+        async def scenario():
+            async def fail():
+                raise RuntimeError("gateway crashed")
+            task = asyncio.create_task(fail())
+            with self.assertRaises(RuntimeError):
+                await task
+            dashboard._bot_task_finished(task)
+            self.assertIn("RuntimeError", dashboard.last_error)
+            self.assertIn("gateway crashed", dashboard.last_error)
+
+        asyncio.run(scenario())
+
     def test_dashboard_exposes_monitoring_severity_filter(self):
         from dashboard import PAGE
         self.assertIn('id="loglevel"', PAGE)
