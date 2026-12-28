@@ -1,23 +1,44 @@
-# CANCER666 Link Resolver
+# Bot Bypass • Discord Link Resolver
 
-Discord bot with a web control center for securely connecting a bot token, starting/stopping the bot, and monitoring runtime status and resolver usage.
+Discord slash-command bot with an authenticated web control center for connecting one Discord bot, monitoring its gateway, viewing servers, and inspecting resolver history.
 
 ## Setup
 
-1. Create a Discord application and bot in the Discord Developer Portal.
+1. Create a Discord application and Bot in the Discord Developer Portal.
 2. Copy `.env.example` to `.env`.
-3. Set a strong `DASHBOARD_PASSWORD` and generate `TOKEN_ENCRYPTION_KEY` with:
-   `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
-4. Install dependencies: `python -m pip install -r requirements.txt`.
-5. Start: `python main.py`.
-6. Open `http://127.0.0.1:8080` on the same device and sign in using the dashboard password (username can be anything).
-7. Paste your Discord bot token in **Connect Discord Bot**. The server encrypts it before saving it to `data/discord-token.enc`; the token is never returned to the browser.
+3. Set a strong `DASHBOARD_PASSWORD`.
+4. Generate an encryption key:
+   ```bash
+   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+   ```
+   Put the output in `TOKEN_ENCRYPTION_KEY`.
+5. Install dependencies: `python -m pip install -r requirements.txt`.
+6. Start the service: `python main.py`.
+7. Open `http://127.0.0.1:8080` and sign in (any username; use the dashboard password).
+8. Open **Connect Bot**, paste the Discord Bot Token, and press **Save & Connect Bot**.
 
-For Android/Termux, open the dashboard in the device browser at `http://127.0.0.1:8080`. To access it from another device, configure a trusted HTTPS reverse proxy and set `DASHBOARD_HOST=0.0.0.0`; do not expose the dashboard directly to the public internet.
+The token is encrypted on the server and written to `data/discord-token.enc` with owner-only file permissions where supported. It is never returned to the browser. The dashboard does not auto-start a saved token after a process restart; connect it from the dashboard.
+
+## Dashboard
+
+- **Overview:** connection status, server count, latency, uptime, and request totals.
+- **Connect Bot:** securely save and connect a Discord bot token.
+- **Monitoring:** live runtime status and recent log events.
+- **Bypass Settings:** view active resolver limits (edit `.env` and restart the process to change them).
+- **Commands:** view the registered slash commands.
+- **Servers:** view guild names, IDs, and member counts.
+- **History & Logs:** inspect recent resolver history.
+- **Security / System:** review security notes and runtime information.
+
+This build manages **one bot instance**. Multi-bot management, editable provider toggles, command editing, and dashboard-triggered process restart are not implemented. After using **Disconnect**, restart `python main.py` in the terminal before connecting a bot again; this avoids attempting to reuse a closed discord.py client instance.
+
+## Android / Termux
+
+Open `http://127.0.0.1:8080` in the browser on the same device. To access it remotely, use a trusted HTTPS reverse proxy and set `DASHBOARD_HOST=0.0.0.0`. Do not expose the dashboard directly to the public internet.
 
 ## Discord invite
 
-Invite the application with the `bot` and `applications.commands` scopes. Grant only the permissions it needs. Slash commands are `/bypass`, `/history`, `/providers`, and `/stats`.
+Invite the application with the `bot` and `applications.commands` scopes. Grant only the permissions it needs. Slash commands: `/bypass`, `/history`, `/providers`, and `/stats`.
 
 ## Resolver limits
 
@@ -26,6 +47,6 @@ The resolver follows bounded public HTTP redirects, identifies known providers, 
 ## Security
 
 - Keep `.env`, `TOKEN_ENCRYPTION_KEY`, and `DASHBOARD_PASSWORD` private.
-- Back up the encryption key securely. Without it, the saved token cannot be decrypted.
+- Back up the encryption key securely. Without it, saved tokens cannot be decrypted.
 - The dashboard uses HTTP Basic authentication. Use HTTPS for remote access.
 - Never commit real Discord tokens or `.env`.
