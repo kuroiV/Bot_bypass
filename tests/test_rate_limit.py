@@ -25,6 +25,27 @@ class SlidingWindowRateLimiterTests(unittest.TestCase):
         self.assertTrue(limiter.check(("guild-a", "user"))[0])
         self.assertTrue(limiter.check(("guild-b", "user"))[0])
 
+    def test_runtime_configuration_and_block_tracking(self):
+        now = [100.0]
+        limiter = SlidingWindowRateLimiter(limit=2, window_seconds=60, clock=lambda: now[0])
+        limiter.configure(1, 30)
+        self.assertEqual((limiter.limit, limiter.window_seconds), (1, 30))
+        self.assertTrue(limiter.check(("guild-123456", "user-987654"))[0])
+        allowed, retry = limiter.check(("guild-123456", "user-987654"))
+        self.assertFalse(allowed)
+        limiter.record_block(("guild-123456", "user-987654"), retry)
+        event = limiter.blocked_snapshot()[0]
+        self.assertEqual(event["user"], "•••7654")
+        self.assertEqual(event["scope"], "Server 3456")
+        self.assertNotIn("987654", str(event))
+
+    def test_runtime_configuration_rejects_unsafe_values(self):
+        limiter = SlidingWindowRateLimiter()
+        with self.assertRaises(ValueError):
+            limiter.configure(101, 60)
+        with self.assertRaises(ValueError):
+            limiter.configure(5, 2)
+
     def test_invalid_configuration(self):
         with self.assertRaises(ValueError):
             SlidingWindowRateLimiter(limit=0)
