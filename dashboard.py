@@ -73,8 +73,8 @@ button{cursor:pointer;border:1px solid #343b49;background:#202632;color:var(--te
 
 <section class="page" id="page-connect"><div class="card"><div class="eyebrow">DISCORD AUTHENTICATION</div><h2 style="margin-top:6px">Connect your Discord bot</h2><p class="small">Paste the Bot Token from Discord Developer Portal. The server encrypts it before saving. The token is never returned to this page.</p>
 <div class="field"><label for="token">DISCORD BOT TOKEN</label><input id="token" type="password" autocomplete="new-password" placeholder="Paste Discord bot token here"></div>
-<div class="actions"><button class="primary" id="connectbtn" onclick="connectBot()">Save & Connect Bot</button><button onclick="disconnectBot()">Disconnect</button></div>
-<div class="notice section">Use a Discord Bot Token, not your personal account token. Keep this dashboard private. For remote access, use HTTPS behind a trusted reverse proxy.</div><div class="row section"><span class="small">Current connection</span><b id="connectstate">Not connected</b></div></div></section>
+<div class="actions"><button class="primary" id="connectbtn" onclick="connectBot()">Save & Connect Bot</button><button onclick="disconnectBot()">Disconnect</button><button class="danger" onclick="forgetSavedToken()">Forget Saved Token</button></div>
+<div class="notice section">Disconnect stops the running bot but keeps its encrypted token for automatic reconnect on restart. Forget Saved Token stops the bot and permanently deletes the saved encrypted token. Use a Discord Bot Token, not your personal account token. Keep this dashboard private. For remote access, use HTTPS behind a trusted reverse proxy.</div><div class="row section"><span class="small">Current connection</span><b id="connectstate">Not connected</b></div></div></section>
 
 <section class="page" id="page-monitor"><div class="grid"><div class="card"><div class="small">STATUS</div><div class="metric" id="sstatus">—</div></div><div class="card"><div class="small">UPTIME</div><div class="metric" id="suptime">—</div></div><div class="card"><div class="small">LATENCY</div><div class="metric" id="sping">—</div></div><div class="card"><div class="small">GUILDS</div><div class="metric" id="sguilds">0</div></div></div><div class="card section"><div class="sectionhead"><h2>Recent events • auto-refresh every 5s</h2><button onclick="refresh()">Refresh logs</button></div><div id="alllogs"><div class="small">Waiting for events…</div></div></div></section>
 
@@ -101,6 +101,7 @@ function showPage(p){document.querySelectorAll('.page').forEach(x=>x.classList.r
 document.querySelectorAll('.nav').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showPage(a.dataset.page)}));
 async function connectBot(){const token=$('token').value.trim();if(!token){toast('Enter a bot token first.');return}const b=$('connectbtn');b.disabled=true;b.textContent='Connecting…';try{const d=await api('/api/connect',{token});$('token').value='';toast(d.message||'Connection request accepted.');await refresh()}catch(e){toast(e.message)}finally{b.disabled=false;b.textContent='Save & Connect Bot'}}
 async function disconnectBot(){try{const d=await api('/api/disconnect',{});toast(d.message);await refresh()}catch(e){toast(e.message)}}
+async function forgetSavedToken(){if(!confirm('This will stop the bot and permanently delete its saved encrypted token. Continue?'))return;try{const d=await api('/api/token/forget',{});toast(d.message);await refresh()}catch(e){toast(e.message)}}
 let historyItems=[];
 function renderHistory(){const q=($('historysearch')?.value||'').trim().toLowerCase();const items=historyItems.filter(x=>[x.created_at,x.provider,x.status,x.original_url,x.destination_url].some(v=>String(v??'').toLowerCase().includes(q)));$('historycount').textContent=items.length+' of '+historyItems.length+' records';$('historyrows').innerHTML=items.length?items.map(x=>'<tr><td>'+esc(x.created_at)+'</td><td>'+esc(x.provider)+'</td><td>'+esc(x.status)+'</td><td title="'+esc(x.original_url)+'">'+esc(short(x.original_url))+'</td><td title="'+esc(x.destination_url)+'">'+esc(short(x.destination_url))+'</td></tr>').join(''):'<tr><td colspan="5" class="small">No matching history.</td></tr>'}
 async function loadHistory(){try{const d=await api('/api/history');historyItems=Array.isArray(d.items)?d.items:[];renderHistory()}catch(e){toast(e.message)}}
@@ -292,24 +293,38 @@ class Dashboard:
 
     async def disconnect(self, request):
         async with self.connect_lock:
-            if self.bot_task and not self.bot_task.done():
-                if not self.bot.is_closed():
-                    await self.bot.close()
-                try:
-                    await asyncio.wait_for(self.bot_task, timeout=10)
-                except asyncio.TimeoutError:
-                    self.bot_task.cancel()
-                    await asyncio.gather(self.bot_task, return_exceptions=True)
-                except Exception:
-                    pass
-                self.bot_was_closed = True
-                self.started_at = None
-                log.info("Discord bot disconnected from dashboard")
-            elif self.bot_task is None:
-                log.info("Disconnect requested while no bot was running")
-            else:
-                self.started_at = None
+            await self._disconnect_bot_locked()
         return web.json_response({"ok": True, "message": "Bot disconnected. Restart python main.py before connecting it again."})
+
+    async def _disconnect_bot_locked(self):
+        if self.bot_task and not self.bot_task.done():
+            if not self.bot.is_closed():
+                await self.bot.close()
+            try:
+                await asyncio.wait_for(self.bot_task, timeout=10)
+            except asyncio.TimeoutError:
+                self.bot_task.cancel()
+                await asyncio.gather(self.bot_task, return_exceptions=True)
+            except Exception:
+                pass
+            self.bot_was_closed = True
+            self.started_at = None
+            log.info("Discord bot disconnected from dashboard")
+        elif self.bot_task is None:
+            log.info("Disconnect requested while no bot was running")
+        else:
+            self.started_at = None
+
+    async def forget_saved_token(self, request):
+        async with self.connect_lock:
+            await self._disconnect_bot_locked()
+            try:
+                self.token_path.unlink(missing_ok=True)
+            except OSError as exc:
+                log.exception("Could not delete saved Discord token file")
+                raise web.HTTPInternalServerError(text="Bot disconnected, but the saved token file could not be deleted.") from exc
+            log.warning("Saved Discord bot token permanently deleted from dashboard")
+        return web.json_response({"ok": True, "message": "Saved token permanently deleted. Restart python main.py before connecting another bot."})
 
     async def history(self, request):
         items = await self.store.recent_history(limit=100)
@@ -336,6 +351,7 @@ class Dashboard:
         app.router.add_get("/api/status", self.status)
         app.router.add_post("/api/connect", self.connect)
         app.router.add_post("/api/disconnect", self.disconnect)
+        app.router.add_post("/api/token/forget", self.forget_saved_token)
         app.router.add_get("/api/history", self.history)
         app.router.add_post("/api/history/clear", self.clear_history)
         runner = web.AppRunner(app, access_log=log)
