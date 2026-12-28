@@ -102,6 +102,7 @@ class Store:
                 raise sqlite3.DatabaseError("SQLite backup integrity check failed.")
             target_db.close()
             target_db = None
+            os.chmod(temporary, 0o600)
             source_db.close()
             source_db = None
             os.replace(temporary, destination)
