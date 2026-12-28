@@ -111,10 +111,7 @@ class ResolverRetryTests(unittest.IsolatedAsyncioTestCase):
 
         session = Session()
         resolver = LinkResolver(max_retries=2)
-        with patch("resolver.aiohttp.ClientSession", return_value=session), \\
-             patch("resolver.aiohttp.TCPConnector"), \\
-             patch("resolver.aiohttp.ClientTimeout"), \\
-             patch("resolver.asyncio.sleep", new_callable=AsyncMock) as sleep:
+        with patch("resolver.aiohttp.ClientSession", return_value=session), patch("resolver.aiohttp.TCPConnector"), patch("resolver.aiohttp.ClientTimeout"), patch("resolver.asyncio.sleep", new_callable=AsyncMock) as sleep:
             result = await resolver.resolve("https://bit.ly/example")
         self.assertEqual(result.status, "RESOLVED")
         self.assertEqual(session.calls, 2)
@@ -144,10 +141,7 @@ class ResolverRetryTests(unittest.IsolatedAsyncioTestCase):
 
         session = Session()
         resolver = LinkResolver(max_retries=2)
-        with patch("resolver.aiohttp.ClientSession", return_value=session), \\
-             patch("resolver.aiohttp.TCPConnector"), \\
-             patch("resolver.aiohttp.ClientTimeout"), \\
-             patch("resolver.asyncio.sleep", new_callable=AsyncMock):
+        with patch("resolver.aiohttp.ClientSession", return_value=session), patch("resolver.aiohttp.TCPConnector"), patch("resolver.aiohttp.ClientTimeout"), patch("resolver.asyncio.sleep", new_callable=AsyncMock):
             result = await resolver.resolve("https://bit.ly/example")
         self.assertEqual(result.status, "HTTP_429")
         self.assertEqual(session.calls, 3)
