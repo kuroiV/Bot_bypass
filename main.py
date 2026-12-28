@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 
 from resolver import LinkResolver, ResolverError, PROVIDERS
 from storage import Store
+from rate_limit import SlidingWindowRateLimiter
 
 load_dotenv()
 logging.basicConfig(
@@ -26,6 +27,8 @@ TIMEOUT = float(os.getenv("RESOLVE_TIMEOUT", "12"))
 MAX_REDIRECTS = int(os.getenv("MAX_REDIRECTS", "10"))
 MAX_RETRIES = int(os.getenv("MAX_RETRIES", "2"))
 MAX_CONCURRENT = int(os.getenv("MAX_CONCURRENT_RESOLVES", "4"))
+BYPASS_RATE_LIMIT = int(os.getenv("BYPASS_RATE_LIMIT", "5"))
+BYPASS_RATE_WINDOW = int(os.getenv("BYPASS_RATE_WINDOW", "60"))
 
 if MAX_CONCURRENT < 1:
     raise SystemExit("MAX_CONCURRENT_RESOLVES must be at least 1.")
@@ -33,6 +36,7 @@ if MAX_CONCURRENT < 1:
 resolver = LinkResolver(timeout=TIMEOUT, max_redirects=MAX_REDIRECTS, max_retries=MAX_RETRIES)
 store = Store(DATABASE_PATH)
 resolve_slots = asyncio.Semaphore(MAX_CONCURRENT)
+bypass_limiter = SlidingWindowRateLimiter(BYPASS_RATE_LIMIT, BYPASS_RATE_WINDOW)
 
 
 class CancerBot(commands.Bot):
@@ -98,6 +102,14 @@ async def on_ready():
 @bot.tree.command(name="bypass", description="Resolve a supported public URL")
 @app_commands.describe(link="HTTP or HTTPS link")
 async def bypass(interaction: discord.Interaction, link: str):
+    scope = str(interaction.guild_id) if interaction.guild_id is not None else "dm"
+    allowed, retry_after = bypass_limiter.check((scope, str(interaction.user.id)))
+    if not allowed:
+        await interaction.response.send_message(
+            f"Rate limit reached. Try again in about {retry_after} seconds.",
+            ephemeral=True,
+        )
+        return
     await interaction.response.defer(ephemeral=True, thinking=True)
     try:
         async with resolve_slots:
