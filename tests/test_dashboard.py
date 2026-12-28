@@ -102,6 +102,13 @@ class DashboardSecurityTests(unittest.TestCase):
         from aiohttp import web
         asyncio.run(scenario())
 
+    def test_dashboard_exposes_provider_performance_panel(self):
+        from dashboard import PAGE
+        self.assertIn('id="providerrows"', PAGE)
+        self.assertIn('id="avgduration"', PAGE)
+        self.assertIn('function renderProviders(stats)', PAGE)
+        self.assertIn('renderProviders(d.stats)', PAGE)
+
     def test_dashboard_exposes_runtime_settings_form(self):
         from dashboard import PAGE
         self.assertIn('id="settingtimeout"', PAGE)
