@@ -159,11 +159,29 @@ class Dashboard:
         except (ValueError, TypeError, UnicodeEncodeError) as exc:
             raise web.HTTPServiceUnavailable(text="TOKEN_ENCRYPTION_KEY is invalid.") from exc
 
+    def _prune_auth_failures(self, now=None):
+        now = time.monotonic() if now is None else now
+        expired = [
+            key for key, (attempts, locked_until) in self.auth_failures.items()
+            if locked_until <= now and attempts == 0
+        ]
+        for key in expired:
+            self.auth_failures.pop(key, None)
+        # Bound memory even if many distinct clients send invalid credentials.
+        if len(self.auth_failures) > 2048:
+            for key in list(self.auth_failures):
+                if len(self.auth_failures) <= 2048:
+                    break
+                attempts, locked_until = self.auth_failures[key]
+                if locked_until <= now:
+                    self.auth_failures.pop(key, None)
+
     @web.middleware
     async def auth_middleware(self, request, handler):
         response = None
         client_key = request.remote or "unknown"
         now = time.monotonic()
+        self._prune_auth_failures(now)
         attempts, locked_until = self.auth_failures.get(client_key, (0, 0.0))
         if locked_until > now:
             response = web.Response(status=429, text="Too many login attempts. Try again later.", headers={"Retry-After": str(max(1, int(locked_until - now)))})
@@ -185,7 +203,11 @@ class Dashboard:
                     locked_until = now + self.auth_lockout_seconds
                     attempts = 0
                     log.warning("Dashboard login temporarily locked for client %s", client_key)
-                self.auth_failures[client_key] = (attempts, locked_until)
+                if client_key in self.auth_failures or len(self.auth_failures) < 2048:
+                    self.auth_failures[client_key] = (attempts, locked_until)
+                else:
+                    # Fail closed when the bounded lockout table is saturated.
+                    locked_until = now + self.auth_lockout_seconds
                 response = web.Response(
                     status=429 if locked_until > now else 401,
                     text="Too many login attempts. Try again later." if locked_until > now else "Unauthorized",
