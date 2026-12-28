@@ -21,6 +21,7 @@ class StoreDashboardTests(unittest.TestCase):
                     provider="Example",
                     status="RESOLVED",
                     redirect_count=1,
+                    duration_ms=120,
                 )
                 rows = await store.recent_history(limit=10)
                 self.assertEqual(len(rows), 1)
@@ -34,6 +35,7 @@ class StoreDashboardTests(unittest.TestCase):
                     provider="Example",
                     status="HTTP_503",
                     redirect_count=0,
+                    duration_ms=280,
                 )
                 stats = await store.stats()
                 self.assertEqual(stats["total"], 2)
@@ -42,6 +44,12 @@ class StoreDashboardTests(unittest.TestCase):
                 self.assertEqual(provider["amount"], 2)
                 self.assertEqual(provider["successful"], 1)
                 self.assertEqual(provider["failed"], 1)
+                self.assertEqual(provider["avg_duration_ms"], 200)
+                performance = stats["performance"]
+                self.assertEqual(performance["avg_duration_ms"], 200)
+                self.assertEqual(performance["successful"], 1)
+                self.assertEqual(performance["failed"], 1)
+                self.assertEqual(rows[0]["duration_ms"], 120)
 
                 await store.clear_history()
                 self.assertEqual(await store.recent_history(limit=10), [])
