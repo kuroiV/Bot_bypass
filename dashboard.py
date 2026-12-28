@@ -183,6 +183,7 @@ class Dashboard:
                 raise web.HTTPConflict(text="A bot is already connected.")
             raise web.HTTPConflict(text="A Discord connection attempt is already running.")
         self.bot_task = asyncio.create_task(self.bot.start(token), name="discord-bot")
+        self.bot_task.add_done_callback(self._bot_task_finished)
         ready_task = asyncio.create_task(self.bot.wait_until_ready())
         try:
             done, _ = await asyncio.wait(
@@ -204,6 +205,17 @@ class Dashboard:
             if not ready_task.done():
                 ready_task.cancel()
             await asyncio.gather(ready_task, return_exceptions=True)
+
+    @staticmethod
+    def _bot_task_finished(task: asyncio.Task):
+        if task.cancelled():
+            return
+        try:
+            error = task.exception()
+        except asyncio.CancelledError:
+            return
+        if error:
+            log.error("Discord bot task ended with %s", type(error).__name__)
 
     async def connect(self, request):
         try:
