@@ -84,7 +84,7 @@ button{cursor:pointer;border:1px solid #343b49;background:#202632;color:var(--te
 
 <section class="page" id="page-servers"><div class="card"><h2>Connected Discord servers</h2><div class="tablewrap"><table><thead><tr><th>SERVER</th><th>SERVER ID</th><th>MEMBERS</th></tr></thead><tbody id="guildrows"><tr><td colspan="3" class="small">Connect the bot to view servers.</td></tr></tbody></table></div></div></section>
 
-<section class="page" id="page-history"><div class="card"><div class="sectionhead"><h2>Recent resolver history</h2><button onclick="loadHistory()">↻ Reload</button></div><div class="tablewrap"><table><thead><tr><th>TIME</th><th>PROVIDER</th><th>STATUS</th><th>SOURCE</th><th>DESTINATION</th></tr></thead><tbody id="historyrows"><tr><td colspan="5" class="small">No history loaded.</td></tr></tbody></table></div></div></section>
+<section class="page" id="page-history"><div class="card"><div class="sectionhead"><h2>Recent resolver history</h2><div class="actions"><button onclick="loadHistory()">↻ Reload</button><button class="danger" onclick="clearHistory()">Clear history</button></div></div><div class="tablewrap"><table><thead><tr><th>TIME</th><th>PROVIDER</th><th>STATUS</th><th>SOURCE</th><th>DESTINATION</th></tr></thead><tbody id="historyrows"><tr><td colspan="5" class="small">No history loaded.</td></tr></tbody></table></div></div></section>
 
 <section class="page" id="page-security"><div class="card"><h2>Security status</h2><div class="row section"><span>Dashboard authentication</span><span class="tag">HTTP Basic Auth</span></div><div class="row section"><span>Token storage</span><span class="tag">Fernet encrypted</span></div><div class="row section"><span>Token returned to browser</span><span class="tag">Never</span></div><div class="row section"><span>Default bind address</span><span class="tag">127.0.0.1</span></div><div class="notice section">Keep DASHBOARD_PASSWORD and TOKEN_ENCRYPTION_KEY private. Back up the encryption key securely. Without it, saved tokens cannot be decrypted.</div></div></section>
 
@@ -102,6 +102,7 @@ document.querySelectorAll('.nav').forEach(a=>a.addEventListener('click',e=>{e.pr
 async function connectBot(){const token=$('token').value.trim();if(!token){toast('Enter a bot token first.');return}const b=$('connectbtn');b.disabled=true;b.textContent='Connecting…';try{const d=await api('/api/connect',{token});$('token').value='';toast(d.message||'Connection request accepted.');await refresh()}catch(e){toast(e.message)}finally{b.disabled=false;b.textContent='Save & Connect Bot'}}
 async function disconnectBot(){try{const d=await api('/api/disconnect',{});toast(d.message);await refresh()}catch(e){toast(e.message)}}
 async function loadHistory(){try{const d=await api('/api/history');$('historyrows').innerHTML=d.items.length?d.items.map(x=>'<tr><td>'+esc(x.created_at)+'</td><td>'+esc(x.provider)+'</td><td>'+esc(x.status)+'</td><td title="'+esc(x.original_url)+'">'+esc(short(x.original_url))+'</td><td title="'+esc(x.destination_url)+'">'+esc(short(x.destination_url))+'</td></tr>').join(''):'<tr><td colspan="5" class="small">No resolver history yet.</td></tr>'}catch(e){toast(e.message)}}
+async function clearHistory(){if(!confirm('Permanently clear all resolver history and reset usage totals?'))return;try{const d=await api('/api/history/clear',{});toast(d.message||'History cleared.');await loadHistory();await refresh()}catch(e){toast(e.message)}}
 async function refresh(){try{const d=await api('/api/status');const b=d.bot;const on=b.connected;$('mstatus').textContent=on?'ONLINE':'OFFLINE';$('mguilds').textContent=b.guilds;$('mping').textContent=on?Math.round(b.latency*1000)+' ms':'—';$('mrequests').textContent=d.stats.total;$('botname').textContent=b.name||'No bot connected';$('botdetail').textContent=b.id?'ID '+b.id:'Connect a token to get started';$('botavatar').textContent=(b.name||'B').slice(0,1).toUpperCase();$('uptime').textContent=b.uptime||'—';$('botstate').textContent=on?'Connected':'Disconnected';$('connectstate').textContent=on?'Connected':'Not connected';$('topstatus').textContent=on?'Bot online':'Bot offline';$('topdot').className='dot '+(on?'on':'');$('botdot').className='dot '+(on?'on':'');$('sstatus').textContent=on?'ONLINE':'OFFLINE';$('suptime').textContent=b.uptime||'—';$('sping').textContent=on?Math.round(b.latency*1000)+' ms':'—';$('sguilds').textContent=b.guilds;$('timeoutval').textContent=d.config.timeout+' sec';$('redirectval').textContent=d.config.max_redirects;$('concurrentval').textContent=d.config.max_concurrent;$('pyver').textContent=d.system.python;$('platform').textContent=d.system.platform;$('guildrows').innerHTML=b.guild_list.length?b.guild_list.map(g=>'<tr><td>'+esc(g.name)+'</td><td>'+esc(g.id)+'</td><td>'+g.members+'</td></tr>').join(''):'<tr><td colspan="3" class="small">No servers available.</td></tr>';$('recentlogs').innerHTML=d.events.slice(0,5).map(logline).join('')||'<div class="small">No events yet.</div>';$('alllogs').innerHTML=d.events.map(logline).join('')||'<div class="small">No events yet.</div>'}catch(e){$('topstatus').textContent='Dashboard error';toast(e.message)}}
 const initial=location.hash.slice(1);if(initial&&$('page-'+initial))showPage(initial);refresh();setInterval(refresh,5000);
 </script></body></html>"""
@@ -310,6 +311,11 @@ class Dashboard:
         items = await self.store.recent_history(limit=100)
         return web.json_response({"items": items})
 
+    async def clear_history(self, request):
+        await self.store.clear_history()
+        log.info("Resolver history and usage counters cleared from dashboard")
+        return web.json_response({"ok": True, "message": "Resolver history and usage totals cleared."})
+
     def _read_saved_token(self):
         if not self.token_path.is_file():
             return None
@@ -327,6 +333,7 @@ class Dashboard:
         app.router.add_post("/api/connect", self.connect)
         app.router.add_post("/api/disconnect", self.disconnect)
         app.router.add_get("/api/history", self.history)
+        app.router.add_post("/api/history/clear", self.clear_history)
         runner = web.AppRunner(app, access_log=log)
         await runner.setup()
         site = web.TCPSite(runner, self.host, self.port)
