@@ -147,6 +147,27 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_authentication_locks_out_after_five_failed_attempts(self):
+        key = Fernet.generate_key()
+        dashboard = self.make_dashboard("a-long-test-password", key)
+
+        async def scenario():
+            credential = base64.b64encode(b"admin:wrong-password").decode()
+            for _ in range(5):
+                request = make_mocked_request(
+                    "GET", "/", headers={"Authorization": "Basic " + credential},
+                    remote="192.0.2.10",
+                )
+                async def handler(_request):
+                    self.fail("Handler must not run for invalid credentials")
+                response = await dashboard.auth_middleware(request, handler)
+            self.assertEqual(response.status, 429)
+            request = make_mocked_request("GET", "/", remote="192.0.2.10")
+            response = await dashboard.auth_middleware(request, handler)
+            self.assertEqual(response.status, 429)
+
+        asyncio.run(scenario())
+
     def test_authentication_rejects_wrong_password(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
