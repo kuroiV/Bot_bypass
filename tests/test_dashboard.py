@@ -396,6 +396,22 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_auth_failure_table_is_bounded_and_expired_entries_are_pruned(self):
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+        dashboard.auth_failures = {
+            f"client-{i}": (0, 10.0) for i in range(2050)
+        }
+        dashboard._prune_auth_failures(now=11.0)
+        self.assertEqual(dashboard.auth_failures, {})
+        dashboard.auth_failures = {
+            f"locked-{i}": (0, 100.0) for i in range(2050)
+        }
+        dashboard._prune_auth_failures(now=11.0)
+        self.assertEqual(len(dashboard.auth_failures), 2050)
+        dashboard.auth_failures["expired"] = (0, 1.0)
+        dashboard._prune_auth_failures(now=11.0)
+        self.assertNotIn("expired", dashboard.auth_failures)
+
     def test_authentication_rejects_wrong_password(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
