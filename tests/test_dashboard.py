@@ -47,6 +47,14 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_history_page_includes_search_and_safe_csv_export(self):
+        from dashboard import PAGE
+        self.assertIn('historysearch', PAGE)
+        self.assertIn('function renderHistory()', PAGE)
+        self.assertIn('function exportHistory()', PAGE)
+        self.assertIn("s.replace(/\\\"/g,'\\\"\\\"')", PAGE)
+        self.assertIn("s=\\\"'\\\"+s", PAGE)
+
     def test_fernet_key_is_accepted(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
