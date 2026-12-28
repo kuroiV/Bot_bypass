@@ -515,6 +515,25 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_auth_failure_responses_include_security_headers(self):
+        from aiohttp.test_utils import make_mocked_request
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+
+        async def scenario():
+            request = make_mocked_request("GET", "/")
+            async def handler(_request):
+                self.fail("Unauthenticated request must not reach the handler")
+            response = await dashboard.auth_middleware(request, handler)
+            self.assertEqual(response.status, 401)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+            self.assertEqual(response.headers["X-Frame-Options"], "DENY")
+            self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
+            self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+
+        asyncio.run(scenario())
+
     def test_authentication_accepts_correct_password(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
