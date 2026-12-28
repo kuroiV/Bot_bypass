@@ -80,6 +80,35 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_update_resolver_settings_validates_and_applies_values(self):
+        from unittest.mock import AsyncMock
+        class Resolver:
+            timeout = 12
+            max_redirects = 10
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+        dashboard.resolver = Resolver()
+
+        async def scenario():
+            request = type("Request", (), {"json": AsyncMock(return_value={"timeout": 20, "max_redirects": 15})})()
+            response = await dashboard.update_settings(request)
+            self.assertEqual(response.status, 200)
+            self.assertEqual(dashboard.resolver.timeout, 20)
+            self.assertEqual(dashboard.resolver.max_redirects, 15)
+
+            bad = type("Request", (), {"json": AsyncMock(return_value={"timeout": 90, "max_redirects": 15})})()
+            with self.assertRaises(web.HTTPBadRequest):
+                await dashboard.update_settings(bad)
+
+        from aiohttp import web
+        asyncio.run(scenario())
+
+    def test_dashboard_exposes_runtime_settings_form(self):
+        from dashboard import PAGE
+        self.assertIn('id="settingtimeout"', PAGE)
+        self.assertIn('id="settingredirects"', PAGE)
+        self.assertIn("saveResolverSettings()", PAGE)
+        self.assertIn("'/api/settings'", PAGE)
+
     def test_dashboard_exposes_monitoring_severity_filter(self):
         from dashboard import PAGE
         self.assertIn('id="loglevel"', PAGE)
