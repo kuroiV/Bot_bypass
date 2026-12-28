@@ -87,7 +87,7 @@ button{cursor:pointer;border:1px solid #343b49;background:#202632;color:var(--te
 
 <section class="page" id="page-history"><div class="card"><div class="sectionhead"><h2>Recent resolver history</h2><div class="actions"><button onclick="loadHistory()">↻ Reload</button><button onclick="exportHistory()">Export CSV</button><button class="danger" onclick="clearHistory()">Clear history</button></div></div><div class="field"><label for="historysearch">SEARCH HISTORY</label><input id="historysearch" type="search" placeholder="Filter provider, status, URL…" oninput="renderHistory()"></div><div class="small" id="historycount">No records loaded.</div><div class="tablewrap"><table><thead><tr><th>TIME</th><th>PROVIDER</th><th>STATUS</th><th>SOURCE</th><th>DESTINATION</th></tr></thead><tbody id="historyrows"><tr><td colspan="5" class="small">No history loaded.</td></tr></tbody></table></div></div></section>
 
-<section class="page" id="page-security"><div class="card"><h2>Security status</h2><div class="row section"><span>Dashboard authentication</span><span class="tag">HTTP Basic Auth</span></div><div class="row section"><span>Token storage</span><span class="tag">Fernet encrypted</span></div><div class="row section"><span>Token returned to browser</span><span class="tag">Never</span></div><div class="row section"><span>Default bind address</span><span class="tag">127.0.0.1</span></div><div class="notice section">Keep DASHBOARD_PASSWORD and TOKEN_ENCRYPTION_KEY private. Back up the encryption key securely. Without it, saved tokens cannot be decrypted.</div></div></section>
+<section class="page" id="page-security"><div class="card"><h2>Security status</h2><div class="row section"><span>Dashboard authentication</span><span class="tag">HTTP Basic Auth</span></div><div class="row section"><span>Token storage</span><span class="tag">Fernet encrypted</span></div><div class="row section"><span>Token returned to browser</span><span class="tag">Never</span></div><div class="row section"><span>Default bind address</span><span class="tag">127.0.0.1</span></div><div class="notice section">Keep DASHBOARD_PASSWORD and TOKEN_ENCRYPTION_KEY private. Back up the encryption key securely. Without it, saved tokens cannot be decrypted.</div></div><div class="card section"><div class="sectionhead"><h2>Admin audit log</h2><button onclick="loadAudit()">↻ Reload</button></div><p class="small">Records successful dashboard changes, including bot token lifecycle and resolver/access settings. Secrets and raw Discord IDs are never stored here. Keeps the latest 1,000 events.</p><div class="tablewrap"><table><thead><tr><th>TIME</th><th>ACTOR</th><th>ACTION</th><th>TARGET</th><th>DETAILS</th></tr></thead><tbody id="auditrows"><tr><td colspan="5" class="small">Loading audit events…</td></tr></tbody></table></div></div></section>
 
 <section class="page" id="page-system"><div class="grid"><div class="card"><div class="small">PYTHON</div><div class="metric" id="pyver">—</div></div><div class="card"><div class="small">PLATFORM</div><div class="metric" style="font-size:17px" id="platform">—</div></div><div class="card"><div class="small">DATABASE</div><div class="metric" style="font-size:17px">SQLite</div></div><div class="card"><div class="small">PROCESS</div><div class="metric" style="font-size:17px">Active</div></div></div><div class="card section"><h2>Runtime controls</h2><p class="small">Stop or start the bot from Connect Bot. Restart the dashboard process from the terminal to reload code or environment changes.</p><div class="actions"><button class="danger" onclick="disconnectBot()">Stop bot</button><button onclick="refresh()">Refresh runtime</button></div></div></section>
 </main></div><div class="toast hidden" id="toast"></div>
@@ -101,7 +101,7 @@ let eventItems=[];function logline(x){return '<div class="log"><span class="smal
 function renderDaily(items){const days=Array.isArray(items)?items:[];const max=Math.max(1,...days.map(x=>Number(x.amount)||0));$('dailychart').innerHTML=days.length?days.map(x=>{const n=Number(x.amount)||0;const h=n?Math.max(4,Math.round(n/max*100)):2;return '<div class="barcol"><span class="barvalue">'+n+'</span><div class="bartrack"><div class="barfill" style="height:'+h+'%"></div></div><span class="barlabel">'+esc(String(x.day).slice(5))+'</span></div>'}).join(''):'<div class="small">No usage data yet.</div>'}
 function renderActiveRequests(items){const rows=Array.isArray(items)?items:[];$('activecount').textContent=rows.length+' active';$('activerequests').innerHTML=rows.length?rows.map(x=>'<tr><td><code>'+esc(x.id)+'</code></td><td>'+esc(x.provider)+'</td><td>'+esc(x.host)+'</td><td>'+Number(x.elapsed_ms||0)+' ms</td></tr>').join(''):'<tr><td colspan="4" class="small">No requests currently running.</td></tr>'}
 function renderProviders(stats){const p=stats?.performance||{};$('avgduration').textContent=(Number(p.avg_duration_ms)||0)+' ms';$('successfultotal').textContent=Number(p.successful)||0;$('failedtotal').textContent=Number(p.failed)||0;const rows=Array.isArray(stats?.providers)?stats.providers:[];$('providerrows').innerHTML=rows.length?rows.map(x=>'<tr><td>'+esc(x.provider)+'</td><td>'+Number(x.amount||0)+'</td><td>'+Number(x.successful||0)+'</td><td>'+Number(x.failed||0)+'</td><td>'+Number(x.avg_duration_ms||0)+' ms</td></tr>').join(''):'<tr><td colspan="5" class="small">No provider data yet.</td></tr>'}const health=Array.isArray(stats?.provider_health)?stats.provider_health:[];$('healthrows').innerHTML=health.length?health.map(x=>'<tr><td>'+esc(x.provider)+'</td><td><span class="pill">'+esc(String(x.health||'UNKNOWN').replaceAll('_',' '))+'</span></td><td>'+Number(x.attempts_24h||0)+'</td><td>'+Number(x.success_rate_24h||0)+'%</td><td>'+esc(x.last_status||'—')+'</td><td>'+esc(x.last_attempt||'—')+'</td></tr>').join(''):'<tr><td colspan="6" class="small">No provider activity in the last 24 hours.</td></tr>'}
-function showPage(p){document.querySelectorAll('.page').forEach(x=>x.classList.remove('show'));$('page-'+p).classList.add('show');document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('active',x.dataset.page===p));$('pagetitle').textContent=({overview:'Overview',connect:'Connect Bot',monitor:'Monitoring',settings:'Bypass Settings',commands:'Commands',servers:'Servers',history:'History & Logs',security:'Security',system:'System'})[p]||p;location.hash=p;if(p==='history')loadHistory()}
+function showPage(p){document.querySelectorAll('.page').forEach(x=>x.classList.remove('show'));$('page-'+p).classList.add('show');document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('active',x.dataset.page===p));$('pagetitle').textContent=({overview:'Overview',connect:'Connect Bot',monitor:'Monitoring',settings:'Bypass Settings',commands:'Commands',servers:'Servers',history:'History & Logs',security:'Security',system:'System'})[p]||p;location.hash=p;if(p==='history')loadHistory();if(p==='security')loadAudit()}
 document.querySelectorAll('.nav').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showPage(a.dataset.page)}));
 async function connectBot(){const token=$('token').value.trim();if(!token){toast('Enter a bot token first.');return}const b=$('connectbtn');b.disabled=true;b.textContent='Connecting…';try{const d=await api('/api/connect',{token});$('token').value='';toast(d.message||'Connection request accepted.');await refresh()}catch(e){toast(e.message)}finally{b.disabled=false;b.textContent='Save & Connect Bot'}}
 async function saveResolverSettings(){const timeout=Number($('settingtimeout').value),max_redirects=Number($('settingredirects').value),rate_limit=Number($('ratelimit').value),rate_window=Number($('ratewindow').value);try{const d=await api('/api/settings',{timeout,max_redirects,rate_limit,rate_window});toast(d.message||'Settings saved.');await refresh()}catch(e){toast(e.message)}}
@@ -112,10 +112,12 @@ async function forgetSavedToken(){if(!confirm('This will stop the bot and perman
 let historyItems=[];
 function renderHistory(){const q=($('historysearch')?.value||'').trim().toLowerCase();const items=historyItems.filter(x=>[x.created_at,x.provider,x.status,x.original_url,x.destination_url].some(v=>String(v??'').toLowerCase().includes(q)));$('historycount').textContent=items.length+' of '+historyItems.length+' records';$('historyrows').innerHTML=items.length?items.map(x=>'<tr><td>'+esc(x.created_at)+'</td><td>'+esc(x.provider)+'</td><td>'+esc(x.status)+'</td><td title="'+esc(x.original_url)+'">'+esc(short(x.original_url))+'</td><td title="'+esc(x.destination_url)+'">'+esc(short(x.destination_url))+'</td></tr>').join(''):'<tr><td colspan="5" class="small">No matching history.</td></tr>'}
 async function loadHistory(){try{const d=await api('/api/history');historyItems=Array.isArray(d.items)?d.items:[];renderHistory()}catch(e){toast(e.message)}}
+function renderAudit(items){const rows=Array.isArray(items)?items:[];$('auditrows').innerHTML=rows.length?rows.map(x=>'<tr><td>'+esc(x.created_at)+'</td><td>'+esc(x.actor)+'</td><td><span class="tag">'+esc(x.action)+'</span></td><td>'+esc(x.target)+'</td><td style="white-space:normal;min-width:220px">'+esc(x.details)+'</td></tr>').join(''):'<tr><td colspan="5" class="small">No admin actions recorded yet.</td></tr>'}
+async function loadAudit(){try{const d=await api('/api/audit');renderAudit(d.items)}catch(e){toast(e.message)}}
 function exportHistory(){if(!historyItems.length){toast('No history to export.');return}const columns=['created_at','provider','status','original_url','destination_url'];const safe=v=>{let s=String(v??'');if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};const csv=[columns.join(','),...historyItems.map(x=>columns.map(k=>safe(x[k])).join(','))].join('\r\n');const blob=new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='bot-bypass-history.csv';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);toast('CSV export started.')}
 
 async function clearHistory(){if(!confirm('Permanently clear all resolver history and reset usage totals?'))return;try{const d=await api('/api/history/clear',{});toast(d.message||'History cleared.');await loadHistory();await refresh()}catch(e){toast(e.message)}}
-async function refresh(){try{const d=await api('/api/status');const b=d.bot;renderDaily(d.stats.daily);renderProviders(d.stats);renderActiveRequests(d.active_requests);const blocked=Array.isArray(d.rate_limited)?d.rate_limited:[];$('blockedrows').innerHTML=blocked.length?blocked.map(x=>'<tr><td>'+esc(x.time)+'</td><td>'+esc(x.user)+'</td><td>'+esc(x.scope)+'</td><td>'+Number(x.retry_after||0)+' sec</td></tr>').join(''):'<tr><td colspan="4" class="small">No blocked requests recorded.</td></tr>';$('lastconnect').textContent=d.connection?.last_connected_at||'Never';$('lasterror').textContent=d.connection?.last_error||'None';const on=b.connected;$('mstatus').textContent=on?'ONLINE':'OFFLINE';$('mguilds').textContent=b.guilds;$('mping').textContent=on?Math.round(b.latency*1000)+' ms':'—';$('mrequests').textContent=d.stats.total;$('botname').textContent=b.name||'No bot connected';$('botdetail').textContent=b.id?'ID '+b.id:'Connect a token to get started';$('botavatar').textContent=(b.name||'B').slice(0,1).toUpperCase();$('uptime').textContent=b.uptime||'—';$('botstate').textContent=on?'Connected':'Disconnected';$('connectstate').textContent=on?'Connected':'Not connected';$('topstatus').textContent=on?'Bot online':'Bot offline';$('topdot').className='dot '+(on?'on':'');$('botdot').className='dot '+(on?'on':'');$('sstatus').textContent=on?'ONLINE':'OFFLINE';$('suptime').textContent=b.uptime||'—';$('sping').textContent=on?Math.round(b.latency*1000)+' ms':'—';$('sguilds').textContent=b.guilds;$('timeoutval')&&($('timeoutval').textContent=d.config.timeout+' sec');$('redirectval')&&($('redirectval').textContent=d.config.max_redirects);if($('settingtimeout'))$('settingtimeout').value=d.config.timeout;if($('settingredirects'))$('settingredirects').value=d.config.max_redirects;if($('ratelimit'))$('ratelimit').value=d.config.rate_limit;if($('ratewindow'))$('ratewindow').value=d.config.rate_window;const policy=d.access_policy||{};if($('allowusers'))$('allowusers').value=(policy.whitelist_users||[]).join('\\n');if($('allowguilds'))$('allowguilds').value=(policy.whitelist_guilds||[]).join('\\n');if($('denyusers'))$('denyusers').value=(policy.blacklist_users||[]).join('\\n');if($('denyguilds'))$('denyguilds').value=(policy.blacklist_guilds||[]).join('\\n');$('concurrentval').textContent=d.config.max_concurrent;$('pyver').textContent=d.system.python;$('platform').textContent=d.system.platform;$('guildrows').innerHTML=b.guild_list.length?b.guild_list.map(g=>'<tr><td>'+esc(g.name)+'</td><td>'+esc(g.id)+'</td><td>'+g.members+'</td></tr>').join(''):'<tr><td colspan="3" class="small">No servers available.</td></tr>';$('recentlogs').innerHTML=d.events.slice(0,5).map(logline).join('')||'<div class="small">No events yet.</div>';eventItems=Array.isArray(d.events)?d.events:[];renderLogs()}catch(e){$('topstatus').textContent='Dashboard error';toast(e.message)}}
+async function refresh(){try{const d=await api('/api/status');const b=d.bot;renderDaily(d.stats.daily);renderProviders(d.stats);renderActiveRequests(d.active_requests);const blocked=Array.isArray(d.rate_limited)?d.rate_limited:[];$('blockedrows').innerHTML=blocked.length?blocked.map(x=>'<tr><td>'+esc(x.time)+'</td><td>'+esc(x.user)+'</td><td>'+esc(x.scope)+'</td><td>'+Number(x.retry_after||0)+' sec</td></tr>').join(''):'<tr><td colspan="4" class="small">No blocked requests recorded.</td></tr>';$('lastconnect').textContent=d.connection?.last_connected_at||'Never';$('lasterror').textContent=d.connection?.last_error||'None';const on=b.connected;$('mstatus').textContent=on?'ONLINE':'OFFLINE';$('mguilds').textContent=b.guilds;$('mping').textContent=on?Math.round(b.latency*1000)+' ms':'—';$('mrequests').textContent=d.stats.total;$('botname').textContent=b.name||'No bot connected';$('botdetail').textContent=b.id?'ID '+b.id:'Connect a token to get started';$('botavatar').textContent=(b.name||'B').slice(0,1).toUpperCase();$('uptime').textContent=b.uptime||'—';$('botstate').textContent=on?'Connected':'Disconnected';$('connectstate').textContent=on?'Connected':'Not connected';$('topstatus').textContent=on?'Bot online':'Bot offline';$('topdot').className='dot '+(on?'on':'');$('botdot').className='dot '+(on?'on':'');$('sstatus').textContent=on?'ONLINE':'OFFLINE';$('suptime').textContent=b.uptime||'—';$('sping').textContent=on?Math.round(b.latency*1000)+' ms':'—';$('sguilds').textContent=b.guilds;$('timeoutval')&&($('timeoutval').textContent=d.config.timeout+' sec');$('redirectval')&&($('redirectval').textContent=d.config.max_redirects);if($('settingtimeout'))$('settingtimeout').value=d.config.timeout;if($('settingredirects'))$('settingredirects').value=d.config.max_redirects;if($('ratelimit'))$('ratelimit').value=d.config.rate_limit;if($('ratewindow'))$('ratewindow').value=d.config.rate_window;const policy=d.access_policy||{};if($('allowusers'))$('allowusers').value=(policy.whitelist_users||[]).join('\\n');if($('allowguilds'))$('allowguilds').value=(policy.whitelist_guilds||[]).join('\\n');if($('denyusers'))$('denyusers').value=(policy.blacklist_users||[]).join('\\n');if($('denyguilds'))$('denyguilds').value=(policy.blacklist_guilds||[]).join('\\n');$('concurrentval').textContent=d.config.max_concurrent;$('pyver').textContent=d.system.python;$('platform').textContent=d.system.platform;$('guildrows').innerHTML=b.guild_list.length?b.guild_list.map(g=>'<tr><td>'+esc(g.name)+'</td><td>'+esc(g.id)+'</td><td>'+g.members+'</td></tr>').join(''):'<tr><td colspan="3" class="small">No servers available.</td></tr>';$('recentlogs').innerHTML=d.events.slice(0,5).map(logline).join('')||'<div class="small">No events yet.</div>';eventItems=Array.isArray(d.events)?d.events:[];renderLogs();if($('page-security')?.classList.contains('show'))renderAudit(d.audit_events)}catch(e){$('topstatus').textContent='Dashboard error';toast(e.message)}}
 const initial=location.hash.slice(1);if(initial&&$('page-'+initial))showPage(initial);refresh();setInterval(refresh,5000);
 </script></body></html>"""
 
@@ -166,7 +168,8 @@ class Dashboard:
             try:
                 scheme, encoded = header.split(" ", 1)
                 decoded = base64.b64decode(encoded, validate=True).decode("utf-8")
-                _, supplied = decoded.split(":", 1)
+                username, supplied = decoded.split(":", 1)
+                username = username.strip()[:64] or "dashboard-admin"
             except (ValueError, UnicodeDecodeError):
                 scheme, supplied = "", ""
 
@@ -184,6 +187,7 @@ class Dashboard:
                 )
             else:
                 self.auth_failures.pop(client_key, None)
+                request["dashboard_actor"] = username
 
         # Browser POST requests must originate from this dashboard's own host.
         # Requests without Origin remain usable for CLI clients, except when
@@ -239,6 +243,8 @@ class Dashboard:
                 "guilds": len(guilds), "guild_list": guilds, "uptime": uptime,
             },
             "stats": stats, "events": list(EVENTS),
+            "audit_events": await self.store.recent_audit_events(limit=100)
+                if hasattr(self.store, "recent_audit_events") else [],
             "active_requests": self.request_monitor.snapshot() if self.request_monitor else [],
             "rate_limited": self.rate_limiter.blocked_snapshot() if self.rate_limiter else [],
             "access_policy": self.access_policy.snapshot() if self.access_policy else {},
@@ -303,6 +309,14 @@ class Dashboard:
             self.last_error = "Discord bot task exited unexpectedly."
             log.warning(self.last_error)
 
+    async def _audit(self, request, action, target="dashboard", details=""):
+        if hasattr(self.store, "add_audit_event"):
+            actor = request.get("dashboard_actor", "dashboard-admin")
+            try:
+                await self.store.add_audit_event(actor, action, target, details)
+            except Exception:
+                log.exception("Could not persist dashboard audit event: %s", action)
+
     async def connect(self, request):
         try:
             data = await request.json()
@@ -335,11 +349,13 @@ class Dashboard:
             except OSError:
                 pass
             message = "Bot connected successfully." if ready else "Connection is pending. Check Monitoring in a moment."
+            await self._audit(request, "BOT_TOKEN_CONNECTED", "discord-bot", "Encrypted token saved; token value intentionally excluded.")
             return web.json_response({"ok": True, "message": message}, status=200 if ready else 202)
 
     async def disconnect(self, request):
         async with self.connect_lock:
             await self._disconnect_bot_locked()
+        await self._audit(request, "BOT_DISCONNECTED", "discord-bot", "Bot stop requested from dashboard.")
         return web.json_response({"ok": True, "message": "Bot disconnected. Restart python main.py before connecting it again."})
 
     async def _disconnect_bot_locked(self):
@@ -371,10 +387,15 @@ class Dashboard:
                 log.exception("Could not delete saved Discord token file")
                 raise web.HTTPInternalServerError(text="Bot disconnected, but the saved token file could not be deleted.") from exc
             log.warning("Saved Discord bot token permanently deleted from dashboard")
+        await self._audit(request, "BOT_TOKEN_FORGOTTEN", "discord-bot", "Encrypted token file deleted; token value intentionally excluded.")
         return web.json_response({"ok": True, "message": "Saved token permanently deleted. Restart python main.py before connecting another bot."})
 
     async def history(self, request):
         items = await self.store.recent_history(limit=100)
+        return web.json_response({"items": items})
+
+    async def audit_history(self, request):
+        items = await self.store.recent_audit_events(limit=200) if hasattr(self.store, "recent_audit_events") else []
         return web.json_response({"items": items})
 
     async def update_settings(self, request):
@@ -436,6 +457,14 @@ class Dashboard:
             self.rate_limiter.configure(rate_limit, rate_window)
         if self.access_policy:
             self.access_policy.configure(**policy_values)
+        changed = sorted(data.keys())
+        policy_counts = ", ".join(f"{key}={len(policy_values[key])}" for key in policy_values)
+        details = (
+            f"Updated fields: {', '.join(changed)}; timeout={timeout:g}s; "
+            f"redirects={max_redirects}; rate_limit={rate_limit}/{rate_window}s; "
+            f"access-list counts: {policy_counts}. IDs and secrets are not copied into the audit log."
+        )
+        await self._audit(request, "SETTINGS_UPDATED", "resolver-and-access-policy", details)
         log.info(
             "Runtime settings updated: timeout=%s, max_redirects=%s, rate_limit=%s, rate_window=%s, access rules saved",
             timeout, max_redirects, rate_limit, rate_window,
@@ -444,6 +473,7 @@ class Dashboard:
 
     async def clear_history(self, request):
         await self.store.clear_history()
+        await self._audit(request, "RESOLVER_HISTORY_CLEARED", "resolver-history", "Resolver history and usage counters cleared.")
         log.info("Resolver history and usage counters cleared from dashboard")
         return web.json_response({"ok": True, "message": "Resolver history and usage totals cleared."})
 
@@ -466,6 +496,7 @@ class Dashboard:
         app.router.add_post("/api/disconnect", self.disconnect)
         app.router.add_post("/api/token/forget", self.forget_saved_token)
         app.router.add_get("/api/history", self.history)
+        app.router.add_get("/api/audit", self.audit_history)
         app.router.add_post("/api/history/clear", self.clear_history)
         runner = web.AppRunner(app, access_log=log)
         await runner.setup()
