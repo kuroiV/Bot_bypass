@@ -254,9 +254,21 @@ class Dashboard:
             origin = request.headers.get("Origin")
             fetch_site = request.headers.get("Sec-Fetch-Site", "").lower()
             if origin:
-                parsed = urlsplit(origin)
-                if (parsed.scheme not in {"http", "https"}
-                        or parsed.netloc.lower() != request.host.lower()):
+                try:
+                    parsed = urlsplit(origin)
+                    valid_origin = (
+                        parsed.scheme in {"http", "https"}
+                        and bool(parsed.netloc)
+                        and parsed.netloc.lower() == request.host.lower()
+                        and not parsed.path
+                        and not parsed.query
+                        and not parsed.fragment
+                        and parsed.username is None
+                        and parsed.password is None
+                    )
+                except ValueError:
+                    valid_origin = False
+                if not valid_origin:
                     response = web.Response(status=403, text="Cross-origin request blocked.")
             elif fetch_site != "same-origin":
                 response = web.Response(status=403, text="Request origin could not be verified.")
