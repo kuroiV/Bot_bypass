@@ -193,6 +193,67 @@ class ResolverRetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.calls, 2)
         sleep.assert_awaited_once()
 
+    async def test_http_redirect_to_private_ip_is_blocked_before_request(self):
+        from unittest.mock import patch
+
+        class Response:
+            status = 302
+            headers = {"Location": "http://127.0.0.1/admin"}
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+
+        class Session:
+            def __init__(self, *args, **kwargs):
+                self.calls = []
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            def get(self, url, **kwargs):
+                self.calls.append(url)
+                return Response()
+
+        session = Session()
+        with patch("resolver.aiohttp.ClientSession", return_value=session), patch("resolver.aiohttp.TCPConnector"), patch("resolver.aiohttp.ClientTimeout"):
+            with self.assertRaisesRegex(ResolverError, "Non-public IP"):
+                await LinkResolver(max_retries=0).resolve("https://bit.ly/start")
+        self.assertEqual(session.calls, ["https://bit.ly/start"])
+
+    async def test_html_redirect_to_private_ip_is_blocked_before_request(self):
+        from unittest.mock import patch
+
+        class Content:
+            async def iter_chunked(self, size):
+                yield b'<meta http-equiv="refresh" content="0;url=http://10.0.0.1/private">'
+
+        class Response:
+            status = 200
+            headers = {"Content-Type": "text/html"}
+            content = Content()
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+
+        class Session:
+            def __init__(self, *args, **kwargs):
+                self.calls = []
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            def get(self, url, **kwargs):
+                self.calls.append(url)
+                return Response()
+
+        session = Session()
+        with patch("resolver.aiohttp.ClientSession", return_value=session), patch("resolver.aiohttp.TCPConnector"), patch("resolver.aiohttp.ClientTimeout"):
+            with self.assertRaisesRegex(ResolverError, "Non-public IP"):
+                await LinkResolver(max_retries=0).resolve("https://bit.ly/start")
+        self.assertEqual(session.calls, ["https://bit.ly/start"])
+
     async def test_returns_http_429_after_retry_budget(self):
         from unittest.mock import patch, AsyncMock
 
