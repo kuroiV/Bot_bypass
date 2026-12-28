@@ -27,6 +27,7 @@ class StoreDashboardTests(unittest.TestCase):
                 self.assertEqual(rows[0]["provider"], "Example")
                 self.assertEqual(rows[0]["status"], "RESOLVED")
                 self.assertEqual((await store.stats())["total"], 1)
+                self.assertEqual(sum(day["amount"] for day in (await store.stats())["daily"]), 1)
 
                 await store.clear_history()
                 self.assertEqual(await store.recent_history(limit=10), [])
