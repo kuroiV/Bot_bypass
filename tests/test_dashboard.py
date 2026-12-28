@@ -273,6 +273,25 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_cancelled_bot_task_clears_uptime(self):
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+        dashboard.started_at = 123.0
+
+        async def scenario():
+            async def wait_forever():
+                await asyncio.Event().wait()
+            task = asyncio.create_task(wait_forever())
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            dashboard._bot_task_finished(task)
+            self.assertIsNone(dashboard.started_at)
+            self.assertEqual(
+                dashboard.last_error, "Discord bot task was cancelled."
+            )
+
+        asyncio.run(scenario())
+
     def test_disconnect_closes_client_after_bot_task_already_exited(self):
         class FakeBot:
             def __init__(self):
