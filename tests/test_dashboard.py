@@ -122,6 +122,56 @@ class DashboardSecurityTests(unittest.TestCase):
         self.assertIn("saveResolverSettings()", PAGE)
         self.assertIn("'/api/settings'", PAGE)
 
+    def test_dashboard_rate_limit_settings_apply_and_persist(self):
+        from rate_limit import SlidingWindowRateLimiter
+
+        class StoreWithSettings:
+            def __init__(self):
+                self.values = None
+            async def set_settings(self, values):
+                self.values = values
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+        dashboard.resolver = type("Resolver", (), {"timeout": 12, "max_redirects": 10})()
+        dashboard.rate_limiter = SlidingWindowRateLimiter(5, 60)
+        dashboard.store = StoreWithSettings()
+
+        async def scenario():
+            request = type("Request", (), {
+                "json": __import__("unittest.mock", fromlist=["AsyncMock"]).AsyncMock(
+                    return_value={
+                        "timeout": 20, "max_redirects": 15,
+                        "rate_limit": 9, "rate_window": 120,
+                    }
+                )
+            })()
+            response = await dashboard.update_settings(request)
+            self.assertEqual(response.status, 200)
+            self.assertEqual(dashboard.rate_limiter.limit, 9)
+            self.assertEqual(dashboard.rate_limiter.window_seconds, 120)
+            self.assertEqual(dashboard.store.values["rate_limit"], 9)
+            self.assertEqual(dashboard.store.values["rate_window"], 120)
+
+            bad = type("Request", (), {
+                "json": __import__("unittest.mock", fromlist=["AsyncMock"]).AsyncMock(
+                    return_value={"rate_limit": 101, "rate_window": 120}
+                )
+            })()
+            from aiohttp import web
+            with self.assertRaises(web.HTTPBadRequest):
+                await dashboard.update_settings(bad)
+
+        asyncio.run(scenario())
+
+    def test_dashboard_exposes_rate_limit_manager(self):
+        from dashboard import PAGE
+        self.assertIn('id="ratelimit"', PAGE)
+        self.assertIn('id="ratewindow"', PAGE)
+        self.assertIn('id="blockedrows"', PAGE)
+        self.assertIn("saveResolverSettings()", PAGE)
+        self.assertIn("rate_limit,rate_window", PAGE)
+        self.assertIn("d.rate_limited", PAGE)
+
     def test_dashboard_exposes_monitoring_severity_filter(self):
         from dashboard import PAGE
         self.assertIn('id="loglevel"', PAGE)
