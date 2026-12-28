@@ -270,16 +270,21 @@ class Dashboard:
                 ready_task.cancel()
             await asyncio.gather(ready_task, return_exceptions=True)
 
-    @staticmethod
-    def _bot_task_finished(task: asyncio.Task):
+    def _bot_task_finished(self, task: asyncio.Task):
         if task.cancelled():
+            self.last_error = "Discord bot task was cancelled."
             return
         try:
             error = task.exception()
         except asyncio.CancelledError:
+            self.last_error = "Discord bot task was cancelled."
             return
         if error:
+            self.last_error = f"{type(error).__name__}: {str(error)[:180]}"
             log.error("Discord bot task ended with %s", type(error).__name__)
+        elif not self.bot_was_closed:
+            self.last_error = "Discord bot task exited unexpectedly."
+            log.warning(self.last_error)
 
     async def connect(self, request):
         try:
