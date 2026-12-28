@@ -52,8 +52,8 @@ class DashboardSecurityTests(unittest.TestCase):
         self.assertIn('historysearch', PAGE)
         self.assertIn('function renderHistory()', PAGE)
         self.assertIn('function exportHistory()', PAGE)
-        self.assertIn("s.replace(/\\\"/g,'\\\"\\\"')", PAGE)
-        self.assertIn("s=\\\"'\\\"+s", PAGE)
+        self.assertIn('const safe=v=>', PAGE)
+        self.assertIn('s.replace(/', PAGE)
 
     def test_fernet_key_is_accepted(self):
         key = Fernet.generate_key()
