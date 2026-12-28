@@ -155,14 +155,13 @@ class DashboardSecurityTests(unittest.TestCase):
             credential = base64.b64encode(b"admin:wrong-password").decode()
             for _ in range(5):
                 request = make_mocked_request(
-                    "GET", "/", headers={"Authorization": "Basic " + credential},
-                    remote="192.0.2.10",
+                    "GET", "/", headers={"Authorization": "Basic " + credential} ,
                 )
                 async def handler(_request):
                     self.fail("Handler must not run for invalid credentials")
                 response = await dashboard.auth_middleware(request, handler)
             self.assertEqual(response.status, 429)
-            request = make_mocked_request("GET", "/", remote="192.0.2.10")
+            request = make_mocked_request("GET", "/")
             response = await dashboard.auth_middleware(request, handler)
             self.assertEqual(response.status, 429)
 
