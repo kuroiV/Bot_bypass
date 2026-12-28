@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 from resolver import LinkResolver, ResolverError, PROVIDERS
 from storage import Store
 from rate_limit import SlidingWindowRateLimiter
+from request_monitor import RequestMonitor
 
 load_dotenv()
 logging.basicConfig(
@@ -38,6 +39,7 @@ resolver = LinkResolver(timeout=TIMEOUT, max_redirects=MAX_REDIRECTS, max_retrie
 store = Store(DATABASE_PATH)
 resolve_slots = asyncio.Semaphore(MAX_CONCURRENT)
 bypass_limiter = SlidingWindowRateLimiter(BYPASS_RATE_LIMIT, BYPASS_RATE_WINDOW)
+request_monitor = RequestMonitor()
 
 
 class CancerBot(commands.Bot):
@@ -112,6 +114,7 @@ async def bypass(interaction: discord.Interaction, link: str):
         )
         return
     await interaction.response.defer(ephemeral=True, thinking=True)
+    request_id = request_monitor.start(link)
     try:
         started = time.perf_counter()
         async with resolve_slots:
@@ -156,6 +159,8 @@ async def bypass(interaction: discord.Interaction, link: str):
             "Internal resolver error. The incident was logged.",
             ephemeral=True,
         )
+    finally:
+        request_monitor.finish(request_id)
 
 
 @bot.tree.command(name="history", description="Show your recent resolutions")
@@ -224,7 +229,7 @@ async def stats(interaction: discord.Interaction):
 async def run_services():
     from dashboard import Dashboard
     await store.initialize()
-    dashboard = Dashboard(bot, store, resolver)
+    dashboard = Dashboard(bot, store, resolver, request_monitor)
     await dashboard.run()
 
 
