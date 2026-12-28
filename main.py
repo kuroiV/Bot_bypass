@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import json
 import time
 from urllib.parse import urlparse
 
@@ -16,6 +17,7 @@ from resolver import LinkResolver, ResolverError, PROVIDERS
 from storage import Store
 from rate_limit import SlidingWindowRateLimiter
 from request_monitor import RequestMonitor
+from access_control import AccessPolicy
 
 load_dotenv()
 logging.basicConfig(
@@ -40,6 +42,7 @@ store = Store(DATABASE_PATH)
 resolve_slots = asyncio.Semaphore(MAX_CONCURRENT)
 bypass_limiter = SlidingWindowRateLimiter(BYPASS_RATE_LIMIT, BYPASS_RATE_WINDOW)
 request_monitor = RequestMonitor()
+access_policy = AccessPolicy()
 
 
 class CancerBot(commands.Bot):
@@ -106,14 +109,21 @@ async def on_ready():
 @app_commands.describe(link="HTTP or HTTPS link")
 async def bypass(interaction: discord.Interaction, link: str):
     scope = str(interaction.guild_id) if interaction.guild_id is not None else "dm"
-    allowed, retry_after = bypass_limiter.check((scope, str(interaction.user.id)))
-    if not allowed:
-        bypass_limiter.record_block((scope, str(interaction.user.id)), retry_after)
+    policy = access_policy.decision(interaction.user.id, interaction.guild_id)
+    if policy.startswith("DENY"):
         await interaction.response.send_message(
-            f"Rate limit reached. Try again in about {retry_after} seconds.",
-            ephemeral=True,
+            "Access denied by this server's bot access policy.", ephemeral=True
         )
         return
+    if not policy.startswith("ALLOW"):
+        allowed, retry_after = bypass_limiter.check((scope, str(interaction.user.id)))
+        if not allowed:
+            bypass_limiter.record_block((scope, str(interaction.user.id)), retry_after)
+            await interaction.response.send_message(
+                f"Rate limit reached. Try again in about {retry_after} seconds.",
+                ephemeral=True,
+            )
+            return
     await interaction.response.defer(ephemeral=True, thinking=True)
     request_id = request_monitor.start(link)
     try:
@@ -236,11 +246,17 @@ async def run_services():
             int(saved.get("rate_limit", BYPASS_RATE_LIMIT)),
             int(saved.get("rate_window", BYPASS_RATE_WINDOW)),
         )
+        access_policy.configure(
+            json.loads(saved.get("whitelist_users", "[]")),
+            json.loads(saved.get("whitelist_guilds", "[]")),
+            json.loads(saved.get("blacklist_users", "[]")),
+            json.loads(saved.get("blacklist_guilds", "[]")),
+        )
         resolver.timeout = float(saved.get("timeout", TIMEOUT))
         resolver.max_redirects = int(saved.get("max_redirects", MAX_REDIRECTS))
     except (TypeError, ValueError):
         log.warning("Invalid persisted runtime settings; using environment defaults")
-    dashboard = Dashboard(bot, store, resolver, request_monitor, bypass_limiter)
+    dashboard = Dashboard(bot, store, resolver, request_monitor, bypass_limiter, access_policy)
     await dashboard.run()
 
 
