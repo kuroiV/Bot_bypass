@@ -7,6 +7,42 @@ from storage import Store
 
 
 class StoreDashboardTests(unittest.TestCase):
+    def test_initialize_migrates_legacy_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "legacy.sqlite3"
+            import sqlite3
+            with sqlite3.connect(path) as db:
+                db.execute("""
+                    CREATE TABLE resolutions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        user_id TEXT NOT NULL,
+                        guild_id TEXT,
+                        original_url TEXT NOT NULL,
+                        destination_url TEXT NOT NULL,
+                        provider TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        redirect_count INTEGER NOT NULL,
+                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                """)
+                db.execute("""
+                    INSERT INTO resolutions(user_id, original_url, destination_url,
+                        provider, status, redirect_count)
+                    VALUES ('1', 'https://a.test', 'https://b.test', 'Legacy',
+                        'RESOLVED', 1)
+                """)
+            store = Store(str(path))
+
+            async def scenario():
+                await store.initialize()
+                rows = await store.recent_history()
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]["duration_ms"], 0)
+                stats = await store.stats()
+                self.assertEqual(stats["providers"][0]["avg_duration_ms"], 0)
+
+            asyncio.run(scenario())
+
     def test_recent_history_and_clear(self):
         with tempfile.TemporaryDirectory() as directory:
             store = Store(str(Path(directory) / "test.sqlite3"))
