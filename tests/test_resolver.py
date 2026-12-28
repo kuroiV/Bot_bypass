@@ -2,6 +2,7 @@ import unittest
 
 from resolver import (
     LinkResolver,
+    PublicOnlyResolver,
     ResolverError,
     identify_provider,
     inspect_html,
@@ -24,6 +25,56 @@ class URLValidationTests(unittest.TestCase):
     def test_rejects_nonstandard_port(self):
         with self.assertRaises(ResolverError):
             normalize_url("https://bit.ly:8443/path")
+
+
+class PublicOnlyResolverTests(unittest.IsolatedAsyncioTestCase):
+    async def test_resolves_public_ipv4_and_deduplicates(self):
+        from unittest.mock import AsyncMock, patch
+        import socket
+
+        loop = type("Loop", (), {})()
+        loop.getaddrinfo = AsyncMock(return_value=[
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+        ])
+        with patch("asyncio.get_running_loop", return_value=loop):
+            result = await PublicOnlyResolver().resolve("example.com", 443)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["host"], "8.8.8.8")
+
+    async def test_rejects_mixed_public_and_private_dns_answers(self):
+        from unittest.mock import AsyncMock, patch
+        import socket
+
+        loop = type("Loop", (), {})()
+        loop.getaddrinfo = AsyncMock(return_value=[
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443)),
+        ])
+        with patch("asyncio.get_running_loop", return_value=loop):
+            with self.assertRaisesRegex(OSError, "non-public"):
+                await PublicOnlyResolver().resolve("mixed.example", 443)
+
+    async def test_rejects_private_ipv6_dns_answer(self):
+        from unittest.mock import AsyncMock, patch
+        import socket
+
+        loop = type("Loop", (), {})()
+        loop.getaddrinfo = AsyncMock(return_value=[
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", 443, 0, 0)),
+        ])
+        with patch("asyncio.get_running_loop", return_value=loop):
+            with self.assertRaisesRegex(OSError, "non-public"):
+                await PublicOnlyResolver().resolve("ipv6.example", 443)
+
+    async def test_dns_failure_is_sanitized(self):
+        from unittest.mock import AsyncMock, patch
+
+        loop = type("Loop", (), {})()
+        loop.getaddrinfo = AsyncMock(side_effect=OSError("private resolver detail"))
+        with patch("asyncio.get_running_loop", return_value=loop):
+            with self.assertRaisesRegex(OSError, "DNS lookup failed"):
+                await PublicOnlyResolver().resolve("bad.example", 443)
 
 
 class ProviderTests(unittest.TestCase):
