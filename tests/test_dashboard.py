@@ -668,6 +668,29 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_authentication_accepts_matching_origin_header(self):
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+
+        async def scenario():
+            credential = base64.b64encode(b"admin:a-long-test-password").decode()
+            request = make_mocked_request(
+                "POST", "/api/connect",
+                headers={
+                    "Authorization": "Basic " + credential,
+                    "Host": "dashboard.example",
+                    "Origin": "https://dashboard.example",
+                },
+            )
+
+            async def handler(_request):
+                from aiohttp import web
+                return web.Response(text="ok")
+
+            response = await dashboard.auth_middleware(request, handler)
+            self.assertEqual(response.status, 200)
+
+        asyncio.run(scenario())
+
     def test_authentication_accepts_verified_same_origin_fetch(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
