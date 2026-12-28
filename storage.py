@@ -105,6 +105,12 @@ class Store:
             return {
                 "total": int(total["value"]) if total else 0,
                 "providers": [dict(row) for row in providers],
+                "daily": [dict(row) for row in db.execute("""
+                    SELECT date(created_at) AS day, COUNT(*) AS amount
+                    FROM resolutions
+                    WHERE date(created_at) >= date('now', '-6 days')
+                    GROUP BY date(created_at) ORDER BY day
+                """).fetchall()],
             }
 
     async def recent_history(self, limit=100):
