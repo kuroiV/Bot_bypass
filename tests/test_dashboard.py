@@ -439,10 +439,12 @@ class DashboardSecurityTests(unittest.TestCase):
             self.assertEqual(payload["version"], 1)
             self.assertEqual(payload["settings"]["timeout"], 21)
             self.assertEqual(payload["settings"]["whitelist_users"], ["12345678901234567"])
-            serialized = response.text.lower()
-            self.assertNotIn("discord-token.enc", serialized)
-            self.assertNotIn("dashboard_password", serialized)
-            self.assertNotIn("token_encryption_key", serialized)
+            self.assertNotIn("discord_bot_token", payload["settings"])
+            self.assertNotIn("dashboard_password", payload["settings"])
+            self.assertNotIn("token_encryption_key", payload["settings"])
+            self.assertEqual(set(payload["excluded"]), {
+                "discord_bot_token", "dashboard_password", "token_encryption_key",
+            })
             self.assertEqual(response.headers["Content-Disposition"], 'attachment; filename="bot-bypass-config.json"')
 
         asyncio.run(scenario())
