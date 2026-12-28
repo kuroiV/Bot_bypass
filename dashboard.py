@@ -177,6 +177,7 @@ class Dashboard:
                 attempts, locked_until = self.auth_failures[key]
                 if locked_until <= now:
                     self.auth_failures.pop(key, None)
+                    self.auth_last_seen.pop(key, None)
 
     @web.middleware
     async def auth_middleware(self, request, handler):
@@ -184,7 +185,8 @@ class Dashboard:
         client_key = request.remote or "unknown"
         now = time.monotonic()
         self._prune_auth_failures(now)
-        self.auth_last_seen[client_key] = now
+        if client_key in self.auth_failures or len(self.auth_failures) < 2048:
+            self.auth_last_seen[client_key] = now
         attempts, locked_until = self.auth_failures.get(client_key, (0, 0.0))
         if locked_until > now:
             response = web.Response(status=429, text="Too many login attempts. Try again later.", headers={"Retry-After": str(max(1, int(locked_until - now)))})
