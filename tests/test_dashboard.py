@@ -105,12 +105,15 @@ class DashboardSecurityTests(unittest.TestCase):
     def test_dashboard_exposes_provider_performance_panel(self):
         from dashboard import PAGE
         self.assertIn('id="providerrows"', PAGE)
+        self.assertIn('id="healthrows"', PAGE)
+        self.assertIn('Provider health · last 24 hours', PAGE)
         self.assertIn('id="activerequests"', PAGE)
         self.assertIn('id="activecount"', PAGE)
         self.assertIn('renderActiveRequests(d.active_requests)', PAGE)
         self.assertIn('id="avgduration"', PAGE)
         self.assertIn('function renderProviders(stats)', PAGE)
         self.assertIn('renderProviders(d.stats)', PAGE)
+        self.assertIn('stats?.provider_health', PAGE)
 
     def test_dashboard_exposes_runtime_settings_form(self):
         from dashboard import PAGE
