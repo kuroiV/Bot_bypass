@@ -307,6 +307,40 @@ class DashboardSecurityTests(unittest.TestCase):
         self.assertIn('const safe=v=>', PAGE)
         self.assertIn('s.replace(/', PAGE)
 
+    def test_saved_token_write_is_atomic_private_and_replaces_symlink(self):
+        import pathlib
+        import stat
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            target = root / "outside.txt"
+            target.write_bytes(b"do-not-overwrite")
+            dashboard.token_path = root / "discord-token.enc"
+            try:
+                dashboard.token_path.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks are unavailable on this platform")
+
+            dashboard._save_encrypted_token(b"encrypted-secret")
+
+            self.assertFalse(dashboard.token_path.is_symlink())
+            self.assertEqual(dashboard.token_path.read_bytes(), b"encrypted-secret")
+            self.assertEqual(target.read_bytes(), b"do-not-overwrite")
+            self.assertEqual(stat.S_IMODE(dashboard.token_path.stat().st_mode), 0o600)
+            self.assertEqual(list(root.glob("*.tmp")), [])
+
+    def test_saved_token_write_creates_parent_directory(self):
+        import pathlib
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+        with tempfile.TemporaryDirectory() as directory:
+            dashboard.token_path = pathlib.Path(directory) / "nested" / "token.enc"
+            dashboard._save_encrypted_token(b"encrypted")
+            self.assertEqual(dashboard.token_path.read_bytes(), b"encrypted")
+            self.assertEqual(dashboard.token_path.parent.exists(), True)
+
     def test_fernet_key_is_accepted(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
