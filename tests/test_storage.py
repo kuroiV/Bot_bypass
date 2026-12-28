@@ -43,6 +43,27 @@ class StoreDashboardTests(unittest.TestCase):
 
             asyncio.run(scenario())
 
+    def test_runtime_settings_persist_across_store_instances(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "settings.sqlite3")
+            first = Store(path)
+            second = Store(path)
+
+            async def scenario():
+                await first.initialize()
+                await first.set_settings({
+                    "rate_limit": 12, "rate_window": 90,
+                    "timeout": 18, "max_redirects": 8,
+                })
+                await second.initialize()
+                saved = await second.get_settings()
+                self.assertEqual(saved["rate_limit"], "12")
+                self.assertEqual(saved["rate_window"], "90")
+                self.assertEqual(saved["timeout"], "18")
+                self.assertEqual(saved["max_redirects"], "8")
+
+            asyncio.run(scenario())
+
     def test_recent_history_and_clear(self):
         with tempfile.TemporaryDirectory() as directory:
             store = Store(str(Path(directory) / "test.sqlite3"))
