@@ -34,9 +34,13 @@ class Store:
                     provider TEXT NOT NULL,
                     status TEXT NOT NULL,
                     redirect_count INTEGER NOT NULL,
+                    duration_ms INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(resolutions)")}
+            if "duration_ms" not in columns:
+                db.execute("ALTER TABLE resolutions ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0")
             db.execute("""
                 CREATE INDEX IF NOT EXISTS idx_resolutions_user
                 ON resolutions(user_id, id DESC)
@@ -53,10 +57,12 @@ class Store:
             """)
 
     async def add_resolution(self, user_id, guild_id, original_url,
-                             destination_url, provider, status, redirect_count):
+                             destination_url, provider, status, redirect_count,
+                             duration_ms=0):
         values = (
             str(user_id), str(guild_id) if guild_id is not None else None,
             original_url, destination_url, provider, status, redirect_count,
+            max(0, int(duration_ms)),
         )
         async with self._lock:
             await asyncio.to_thread(self._add_sync, values)
@@ -66,8 +72,8 @@ class Store:
             db.execute("""
                 INSERT INTO resolutions(
                     user_id, guild_id, original_url, destination_url,
-                    provider, status, redirect_count
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    provider, status, redirect_count, duration_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """, values)
             db.execute("""
                 UPDATE counters SET value = value + 1
@@ -83,7 +89,7 @@ class Store:
         with self._connect() as db:
             rows = db.execute("""
                 SELECT original_url, destination_url, provider, status,
-                       redirect_count, created_at
+                       redirect_count, duration_ms, created_at
                 FROM resolutions WHERE user_id = ?
                 ORDER BY id DESC LIMIT ?
             """, (user_id, limit)).fetchall()
@@ -101,13 +107,21 @@ class Store:
             providers = db.execute("""
                 SELECT provider, COUNT(*) AS amount,
                        SUM(CASE WHEN status = 'RESOLVED' THEN 1 ELSE 0 END) AS successful,
-                       SUM(CASE WHEN status = 'RESOLVED' THEN 0 ELSE 1 END) AS failed
+                       SUM(CASE WHEN status = 'RESOLVED' THEN 0 ELSE 1 END) AS failed,
+                       ROUND(AVG(duration_ms)) AS avg_duration_ms
                 FROM resolutions
                 GROUP BY provider ORDER BY amount DESC LIMIT 10
             """).fetchall()
             return {
                 "total": int(total["value"]) if total else 0,
                 "providers": [dict(row) for row in providers],
+                "performance": dict(db.execute("""
+                    SELECT COALESCE(ROUND(AVG(duration_ms)), 0) AS avg_duration_ms,
+                           COALESCE(ROUND(AVG(redirect_count), 2), 0) AS avg_redirects,
+                           COALESCE(SUM(CASE WHEN status = 'RESOLVED' THEN 1 ELSE 0 END), 0) AS successful,
+                           COALESCE(SUM(CASE WHEN status = 'RESOLVED' THEN 0 ELSE 1 END), 0) AS failed
+                    FROM resolutions
+                """).fetchone()),
                 "daily": [dict(row) for row in db.execute("""
                     SELECT date(created_at) AS day, COUNT(*) AS amount
                     FROM resolutions
