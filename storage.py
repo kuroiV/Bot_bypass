@@ -112,9 +112,36 @@ class Store:
                 FROM resolutions
                 GROUP BY provider ORDER BY amount DESC LIMIT 10
             """).fetchall()
+            provider_health = db.execute("""
+                SELECT r.provider,
+                       COUNT(*) AS attempts_24h,
+                       SUM(CASE WHEN r.status = 'RESOLVED' THEN 1 ELSE 0 END) AS successful_24h,
+                       SUM(CASE WHEN r.status = 'RESOLVED' THEN 0 ELSE 1 END) AS failed_24h,
+                       ROUND(100.0 * SUM(CASE WHEN r.status = 'RESOLVED' THEN 1 ELSE 0 END) / COUNT(*), 1) AS success_rate_24h,
+                       MAX(r.created_at) AS last_attempt,
+                       (SELECT latest.status FROM resolutions AS latest
+                        WHERE latest.provider = r.provider
+                        ORDER BY latest.id DESC LIMIT 1) AS last_status
+                FROM resolutions AS r
+                WHERE r.created_at >= datetime('now', '-24 hours')
+                GROUP BY r.provider
+                ORDER BY attempts_24h DESC, r.provider ASC
+            """).fetchall()
+            health_rows = []
+            for row in provider_health:
+                item = dict(row)
+                attempts = int(item["attempts_24h"] or 0)
+                rate = float(item["success_rate_24h"] or 0)
+                item["health"] = (
+                    "INSUFFICIENT_DATA" if attempts < 3 else
+                    "HEALTHY" if rate >= 80 else
+                    "DEGRADED" if rate >= 50 else "UNHEALTHY"
+                )
+                health_rows.append(item)
             return {
                 "total": int(total["value"]) if total else 0,
                 "providers": [dict(row) for row in providers],
+                "provider_health": health_rows,
                 "performance": dict(db.execute("""
                     SELECT COALESCE(ROUND(AVG(duration_ms)), 0) AS avg_duration_ms,
                            COALESCE(ROUND(AVG(redirect_count), 2), 0) AS avg_redirects,
