@@ -106,3 +106,27 @@ class Store:
                 "total": int(total["value"]) if total else 0,
                 "providers": [dict(row) for row in providers],
             }
+
+    async def recent_history(self, limit=100):
+        limit = max(1, min(int(limit), 500))
+        async with self._lock:
+            return await asyncio.to_thread(self._recent_history_sync, limit)
+
+    def _recent_history_sync(self, limit):
+        with self._connect() as db:
+            rows = db.execute("""
+                SELECT original_url, destination_url, provider, status,
+                       redirect_count, created_at
+                FROM resolutions ORDER BY id DESC LIMIT ?
+            """, (limit,)).fetchall()
+            return [dict(row) for row in rows]
+
+    async def clear_history(self):
+        async with self._lock:
+            await asyncio.to_thread(self._clear_history_sync)
+
+    def _clear_history_sync(self):
+        with self._connect() as db:
+            db.execute("DELETE FROM resolutions")
+            db.execute("UPDATE counters SET value = 0 WHERE name = 'total_resolutions'")
+
