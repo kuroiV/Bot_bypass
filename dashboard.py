@@ -278,6 +278,9 @@ class Dashboard:
                 response = await handler(request)
             except web.HTTPException as exc:
                 response = exc
+            except Exception as exc:
+                log.error("Dashboard request handler failed: %s", type(exc).__name__)
+                response = web.Response(status=500, text="Internal server error.")
 
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
