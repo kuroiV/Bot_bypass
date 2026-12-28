@@ -1,0 +1,108 @@
+"""SQLite persistence for resolver history and usage counters."""
+from __future__ import annotations
+
+import asyncio
+import sqlite3
+from pathlib import Path
+
+
+class Store:
+    def __init__(self, database_path: str):
+        self.path = Path(database_path)
+        self._lock = asyncio.Lock()
+
+    def _connect(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(self.path, timeout=10)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA journal_mode=WAL")
+        return db
+
+    async def initialize(self):
+        async with self._lock:
+            await asyncio.to_thread(self._initialize_sync)
+
+    def _initialize_sync(self):
+        with self._connect() as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS resolutions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id TEXT NOT NULL,
+                    guild_id TEXT,
+                    original_url TEXT NOT NULL,
+                    destination_url TEXT NOT NULL,
+                    provider TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    redirect_count INTEGER NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            db.execute("""
+                CREATE INDEX IF NOT EXISTS idx_resolutions_user
+                ON resolutions(user_id, id DESC)
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS counters (
+                    name TEXT PRIMARY KEY,
+                    value INTEGER NOT NULL DEFAULT 0
+                )
+            """)
+            db.execute("""
+                INSERT OR IGNORE INTO counters(name, value)
+                VALUES ('total_resolutions', 0)
+            """)
+
+    async def add_resolution(self, user_id, guild_id, original_url,
+                             destination_url, provider, status, redirect_count):
+        values = (
+            str(user_id), str(guild_id) if guild_id is not None else None,
+            original_url, destination_url, provider, status, redirect_count,
+        )
+        async with self._lock:
+            await asyncio.to_thread(self._add_sync, values)
+
+    def _add_sync(self, values):
+        with self._connect() as db:
+            db.execute("""
+                INSERT INTO resolutions(
+                    user_id, guild_id, original_url, destination_url,
+                    provider, status, redirect_count
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, values)
+            db.execute("""
+                UPDATE counters SET value = value + 1
+                WHERE name = 'total_resolutions'
+            """)
+
+    async def history(self, user_id, limit=8):
+        limit = max(1, min(int(limit), 20))
+        async with self._lock:
+            return await asyncio.to_thread(self._history_sync, str(user_id), limit)
+
+    def _history_sync(self, user_id, limit):
+        with self._connect() as db:
+            rows = db.execute("""
+                SELECT original_url, destination_url, provider, status,
+                       redirect_count, created_at
+                FROM resolutions WHERE user_id = ?
+                ORDER BY id DESC LIMIT ?
+            """, (user_id, limit)).fetchall()
+            return [dict(row) for row in rows]
+
+    async def stats(self):
+        async with self._lock:
+            return await asyncio.to_thread(self._stats_sync)
+
+    def _stats_sync(self):
+        with self._connect() as db:
+            total = db.execute(
+                "SELECT value FROM counters WHERE name = 'total_resolutions'"
+            ).fetchone()
+            providers = db.execute("""
+                SELECT provider, COUNT(*) AS amount FROM resolutions
+                GROUP BY provider ORDER BY amount DESC LIMIT 5
+            """).fetchall()
+            return {
+                "total": int(total["value"]) if total else 0,
+                "providers": [dict(row) for row in providers],
+            }
