@@ -64,6 +64,51 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_dashboard_settings_change_writes_sanitized_audit_event(self):
+        from unittest.mock import AsyncMock
+        from rate_limit import SlidingWindowRateLimiter
+        from access_control import AccessPolicy
+
+        class StoreWithAudit:
+            def __init__(self):
+                self.settings = None
+                self.audit = []
+            async def set_settings(self, values):
+                self.settings = values
+            async def add_audit_event(self, actor, action, target, details):
+                self.audit.append((actor, action, target, details))
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+        dashboard.store = StoreWithAudit()
+        dashboard.access_policy = AccessPolicy()
+        dashboard.rate_limiter = SlidingWindowRateLimiter(5, 60)
+        dashboard.resolver = type("Resolver", (), {"timeout": 12, "max_redirects": 10})()
+
+        async def scenario():
+            request = type("Request", (), {
+                "json": AsyncMock(return_value={
+                    "timeout": 22, "max_redirects": 8,
+                    "whitelist_users": ["12345678901234567"],
+                }),
+                "get": lambda self, key, default=None: "operator" if key == "dashboard_actor" else default,
+            })()
+            response = await dashboard.update_settings(request)
+            self.assertEqual(response.status, 200)
+            self.assertEqual(len(dashboard.store.audit), 1)
+            actor, action, target, details = dashboard.store.audit[0]
+            self.assertEqual(actor, "operator")
+            self.assertEqual(action, "SETTINGS_UPDATED")
+            self.assertIn("whitelist_users", details)
+            self.assertNotIn("12345678901234567", details)
+
+        asyncio.run(scenario())
+
+    def test_dashboard_exposes_admin_audit_log(self):
+        from dashboard import PAGE
+        self.assertIn('id="auditrows"', PAGE)
+        self.assertIn("async function loadAudit()", PAGE)
+        self.assertIn("/api/audit", PAGE)
+
     def test_dashboard_records_unexpected_bot_task_exit(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
