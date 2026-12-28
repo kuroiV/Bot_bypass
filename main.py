@@ -207,7 +207,7 @@ async def stats(interaction: discord.Interaction):
 async def run_services():
     from dashboard import Dashboard
     await store.initialize()
-    dashboard = Dashboard(bot, store)
+    dashboard = Dashboard(bot, store, resolver)
     await dashboard.run()
 
 
