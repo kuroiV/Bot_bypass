@@ -23,7 +23,7 @@ The token is encrypted on the server and written to `data/discord-token.enc` wit
 
 - **Overview:** connection status, server count, latency, uptime, and request totals.
 - **Connect Bot:** securely save and connect a Discord bot token; **Disconnect** keeps the encrypted token for reconnecting after restart, while **Forget Saved Token** stops the bot and permanently deletes the saved token file.
-- **Monitoring:** runtime status, last successful connection, last connection error, and log severity filters (all / error / warning / info). Status and events refresh every five seconds.
+- **Monitoring:** runtime status, last successful connection, unexpected bot-task errors, and log severity filters (all / error / warning / info). Status and events refresh every five seconds. discord.py handles transient gateway reconnects; fatal task exits are surfaced for operator action.
 - **Bypass Settings:** view active resolver limits (edit `.env` and restart the process to change them).
 - **Commands:** view the registered slash commands.
 - **Servers:** view guild names, IDs, and member counts.
