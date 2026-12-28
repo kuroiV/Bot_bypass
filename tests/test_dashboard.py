@@ -347,6 +347,19 @@ class DashboardSecurityTests(unittest.TestCase):
         encrypted = dashboard._fernet().encrypt(b"bot-token")
         self.assertEqual(dashboard._fernet().decrypt(encrypted), b"bot-token")
 
+    def test_authentication_rejects_short_dashboard_password(self):
+        dashboard = self.make_dashboard("short-pass", Fernet.generate_key())
+
+        async def scenario():
+            request = make_mocked_request("GET", "/")
+            async def handler(_request):
+                self.fail("Handler must not run with a weak dashboard password")
+            response = await dashboard.auth_middleware(request, handler)
+            self.assertEqual(response.status, 503)
+            self.assertIn("at least 16 characters", response.text)
+
+        asyncio.run(scenario())
+
     def test_authentication_accepts_correct_password(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
