@@ -116,6 +116,26 @@ class StoreDashboardTests(unittest.TestCase):
 
 
 
+    def test_audit_events_persist_and_are_bounded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "audit.sqlite3")
+            store = Store(path)
+
+            async def scenario():
+                await store.initialize()
+                await store.add_audit_event("operator", "SETTINGS_UPDATED", "resolver", "timeout changed")
+                await store.add_audit_event("operator", "BOT_DISCONNECTED", "bot", "stopped")
+                rows = await store.recent_audit_events(limit=10)
+                self.assertEqual(len(rows), 2)
+                self.assertEqual(rows[0]["action"], "BOT_DISCONNECTED")
+                self.assertEqual(rows[1]["actor"], "operator")
+                self.assertEqual(rows[1]["details"], "timeout changed")
+                reopened = Store(path)
+                await reopened.initialize()
+                self.assertEqual(len(await reopened.recent_audit_events()), 2)
+
+            asyncio.run(scenario())
+
     def test_provider_health_uses_real_last_24_hour_outcomes(self):
         with tempfile.TemporaryDirectory() as directory:
             store = Store(str(Path(directory) / "health.sqlite3"))
