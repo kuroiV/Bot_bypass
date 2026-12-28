@@ -10,6 +10,7 @@ import platform
 import time
 from collections import deque
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import discord
 from aiohttp import web
@@ -130,18 +131,53 @@ class Dashboard:
 
     @web.middleware
     async def auth_middleware(self, request, handler):
+        response = None
         if not self.password or self.password.startswith("change-this"):
-            return web.Response(status=503, text="Set a strong DASHBOARD_PASSWORD in .env.")
-        header = request.headers.get("Authorization", "")
-        try:
-            scheme, encoded = header.split(" ", 1)
-            decoded = base64.b64decode(encoded, validate=True).decode("utf-8")
-            _, supplied = decoded.split(":", 1)
-        except (ValueError, UnicodeDecodeError):
-            scheme, supplied = "", ""
-        if scheme.lower() != "basic" or not hmac.compare_digest(supplied, self.password):
-            return web.Response(status=401, headers={"WWW-Authenticate": 'Basic realm="Bot Bypass Dashboard"'})
-        return await handler(request)
+            response = web.Response(status=503, text="Set a strong DASHBOARD_PASSWORD in .env.")
+        else:
+            header = request.headers.get("Authorization", "")
+            try:
+                scheme, encoded = header.split(" ", 1)
+                decoded = base64.b64decode(encoded, validate=True).decode("utf-8")
+                _, supplied = decoded.split(":", 1)
+            except (ValueError, UnicodeDecodeError):
+                scheme, supplied = "", ""
+
+            if scheme.lower() != "basic" or not hmac.compare_digest(supplied, self.password):
+                response = web.Response(
+                    status=401,
+                    headers={"WWW-Authenticate": 'Basic realm="Bot Bypass Dashboard"'},
+                )
+
+        # Browser POST requests must originate from this dashboard's own host.
+        # Requests without Origin remain usable for CLI clients, except when
+        # Fetch Metadata explicitly identifies a cross-site request.
+        if response is None and request.method not in {"GET", "HEAD", "OPTIONS"}:
+            origin = request.headers.get("Origin")
+            if origin:
+                parsed = urlsplit(origin)
+                if parsed.scheme not in {"http", "https"} or parsed.netloc.lower() != request.host.lower():
+                    response = web.Response(status=403, text="Cross-origin request blocked.")
+            elif request.headers.get("Sec-Fetch-Site", "").lower() == "cross-site":
+                response = web.Response(status=403, text="Cross-origin request blocked.")
+
+        if response is None:
+            try:
+                response = await handler(request)
+            except web.HTTPException as exc:
+                response = exc
+
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline'; connect-src 'self'; "
+            "img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; "
+            "form-action 'self'"
+        )
+        return response
 
     async def index(self, request):
         return web.Response(text=PAGE, content_type="text/html")
