@@ -40,6 +40,38 @@ This build manages **one bot instance**. Multi-bot management, editable provider
 
 Open `http://127.0.0.1:8080` in the browser on the same device. To access it remotely, use a trusted HTTPS reverse proxy, set `DASHBOARD_HOST=0.0.0.0`, and explicitly set `DASHBOARD_ALLOW_REMOTE=true`. Remote binding is refused by default; the application itself does not terminate TLS. Do not expose the dashboard directly to the public internet.
 
+## Android / Termux installation
+
+Run these commands in Termux from the repository directory:
+
+```bash
+pkg update
+pkg upgrade
+pkg install python rust clang libffi openssl pkg-config git
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip setuptools wheel
+python -m pip install -r requirements.txt
+cp .env.example .env
+```
+
+Edit `.env` and set two independent secrets. Generate them with:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Use the first output for `DASHBOARD_PASSWORD` and the second for `TOKEN_ENCRYPTION_KEY`. Keep both private and do not commit `.env`. Then start the service:
+
+```bash
+python main.py
+```
+
+Open `http://127.0.0.1:8080` in the Android browser on the same device. Keep the Termux session running while the bot is online. To stop it cleanly, press `Ctrl+C`. After a Termux package upgrade, activate the virtual environment and rerun `python -m pip install -r requirements.txt` if imports are missing.
+
+If installation of `cryptography` or `aiohttp` fails, first update Termux packages and ensure the build dependencies above are installed. Do not work around a failed TLS/crypto dependency by disabling certificate verification.
+
 ## Deployment configuration
 
 Startup validates environment-driven limits and exits with a clear error if values are outside the supported range:
