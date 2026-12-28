@@ -10,6 +10,7 @@ import math
 import os
 import platform
 import time
+import tempfile
 from collections import deque
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -377,11 +378,7 @@ class Dashboard:
                 log.exception("Discord bot connection failed")
                 raise web.HTTPBadGateway(text=f"Discord connection failed: {type(exc).__name__}.") from exc
             encrypted = fernet.encrypt(token.encode("utf-8"))
-            self.token_path.write_bytes(encrypted)
-            try:
-                self.token_path.chmod(0o600)
-            except OSError:
-                pass
+            self._save_encrypted_token(encrypted)
             message = "Bot connected successfully." if ready else "Connection is pending. Check Monitoring in a moment."
             await self._audit(request, "BOT_TOKEN_CONNECTED", "discord-bot", "Encrypted token saved; token value intentionally excluded.")
             return web.json_response({"ok": True, "message": message}, status=200 if ready else 202)
@@ -575,6 +572,30 @@ class Dashboard:
         await self._audit(request, "RESOLVER_HISTORY_CLEARED", "resolver-history", "Resolver history and usage counters cleared.")
         log.info("Resolver history and usage counters cleared from dashboard")
         return web.json_response({"ok": True, "message": "Resolver history and usage totals cleared."})
+
+    def _save_encrypted_token(self, encrypted: bytes):
+        """Atomically replace the token file without following an existing symlink."""
+        self.token_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary_path = tempfile.mkstemp(
+            prefix="." + self.token_path.name + ".",
+            suffix=".tmp",
+            dir=str(self.token_path.parent),
+        )
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(encrypted)
+                handle.flush()
+                os.fsync(handle.fileno())
+            # mkstemp creates the temporary file with owner-only permissions.
+            # Replacing the path atomically also replaces, rather than follows,
+            # a pre-existing symlink at token_path.
+            os.replace(temporary_path, self.token_path)
+        except Exception:
+            try:
+                os.unlink(temporary_path)
+            except OSError:
+                pass
+            raise
 
     def _read_saved_token(self):
         if not self.token_path.is_file():
