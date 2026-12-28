@@ -24,12 +24,13 @@ log = logging.getLogger("cancer666")
 DATABASE_PATH = os.getenv("DATABASE_PATH", "data/cancer666.sqlite3")
 TIMEOUT = float(os.getenv("RESOLVE_TIMEOUT", "12"))
 MAX_REDIRECTS = int(os.getenv("MAX_REDIRECTS", "10"))
+MAX_RETRIES = int(os.getenv("MAX_RETRIES", "2"))
 MAX_CONCURRENT = int(os.getenv("MAX_CONCURRENT_RESOLVES", "4"))
 
 if MAX_CONCURRENT < 1:
     raise SystemExit("MAX_CONCURRENT_RESOLVES must be at least 1.")
 
-resolver = LinkResolver(timeout=TIMEOUT, max_redirects=MAX_REDIRECTS)
+resolver = LinkResolver(timeout=TIMEOUT, max_redirects=MAX_REDIRECTS, max_retries=MAX_RETRIES)
 store = Store(DATABASE_PATH)
 resolve_slots = asyncio.Semaphore(MAX_CONCURRENT)
 
