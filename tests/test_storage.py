@@ -102,6 +102,39 @@ class StoreDashboardTests(unittest.TestCase):
             self.assertTrue(backup_path.is_file())
             self.assertFalse((backup_path.with_name(backup_path.name + ".tmp")).exists())
 
+    def test_online_backup_replaces_old_snapshot_with_private_file(self):
+        import os
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = Store(str(root / "live.sqlite3"))
+            backup_path = root / "snapshot.sqlite3"
+
+            async def scenario():
+                await store.initialize()
+                await store.add_resolution(
+                    user_id=1, guild_id=None,
+                    original_url="https://short.example/one",
+                    destination_url="https://example.com/one",
+                    provider="BackupTest", status="RESOLVED",
+                    redirect_count=1, duration_ms=10,
+                )
+                await store.backup(str(backup_path))
+                await store.add_resolution(
+                    user_id=2, guild_id=None,
+                    original_url="https://short.example/two",
+                    destination_url="https://example.com/two",
+                    provider="BackupTest", status="RESOLVED",
+                    redirect_count=1, duration_ms=20,
+                )
+                await store.backup(str(backup_path))
+                snapshot = Store(str(backup_path))
+                await snapshot.initialize()
+                self.assertEqual(len(await snapshot.recent_history()), 2)
+
+            asyncio.run(scenario())
+            if os.name == "posix":
+                self.assertEqual(backup_path.stat().st_mode & 0o777, 0o600)
+
     def test_online_backup_rejects_live_database_as_destination(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "live.sqlite3")
