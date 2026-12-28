@@ -619,6 +619,36 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_authentication_rejects_origin_with_path_query_fragment_or_userinfo(self):
+        key = Fernet.generate_key()
+        dashboard = self.make_dashboard("a-long-test-password", key)
+
+        async def scenario():
+            credential = base64.b64encode(b"admin:a-long-test-password").decode()
+            invalid_origins = (
+                "http://localhost/path",
+                "http://localhost?next=/",
+                "http://localhost#fragment",
+                "http://admin@localhost",
+            )
+            for origin in invalid_origins:
+                with self.subTest(origin=origin):
+                    request = make_mocked_request(
+                        "POST", "/api/connect",
+                        headers={
+                            "Authorization": "Basic " + credential,
+                            "Origin": origin,
+                        },
+                    )
+
+                    async def handler(_request):
+                        self.fail("Handler must not run for a non-origin URL")
+
+                    response = await dashboard.auth_middleware(request, handler)
+                    self.assertEqual(response.status, 403)
+
+        asyncio.run(scenario())
+
     def test_authentication_rejects_mutation_without_origin_metadata(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
