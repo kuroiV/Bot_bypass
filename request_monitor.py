@@ -19,8 +19,11 @@ class RequestMonitor:
 
     def start(self, url: str) -> str:
         request_id = uuid.uuid4().hex[:12]
-        provider, _ = identify_provider(url)
-        host = (urlparse(url).hostname or "unknown").lower()
+        try:
+            provider, _ = identify_provider(url)
+            host = (urlparse(url).hostname or "unknown").lower()
+        except ValueError:
+            provider, host = "Unknown", "unknown"
         if len(self._active) < self.max_active:
             self._active[request_id] = {
                 "id": request_id,
