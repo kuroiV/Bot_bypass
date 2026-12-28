@@ -24,7 +24,9 @@ The token is encrypted on the server and written to `data/discord-token.enc` wit
 - **Overview:** connection status, server count, latency, uptime, and request totals.
 - **Connect Bot:** securely save and connect a Discord bot token; **Disconnect** keeps the encrypted token for reconnecting after restart, while **Forget Saved Token** stops the bot and permanently deletes the saved token file.
 - **Monitoring:** runtime status, last successful connection, unexpected bot-task errors, and log severity filters (all / error / warning / info). Status and events refresh every five seconds. discord.py handles transient gateway reconnects; fatal task exits are surfaced for operator action.
-- **Bypass Settings:** update request timeout (2–45 seconds) and redirect limit (1–20) immediately for new requests. Concurrent request capacity and retry budget remain configured in `.env`.
+- **Bypass Settings:** update request timeout (2–45 seconds) and redirect limit (1–20) immediately for new requests. Concurrent request capacity, retry budget, and per-user command quota remain configured in `.env`.
+- **Provider statistics:** the stats command reports total, successful, and unsuccessful resolutions for the most-used providers.
+- **Abuse control:** /bypass is limited per user and server using a sliding 60-second window by default (5 requests). Direct messages have a separate scope. Configure `BYPASS_RATE_LIMIT` and `BYPASS_RATE_WINDOW` in `.env`; restart the process after changing them.
 - **Commands:** view the registered slash commands.
 - **Servers:** view guild names, IDs, and member counts.
 - **History & Logs:** search recent resolver history, export it as CSV, and clear it with an explicit confirmation (also resets usage totals).
