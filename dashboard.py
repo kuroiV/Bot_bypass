@@ -274,6 +274,16 @@ class Dashboard:
         items = await self.store.recent_history(limit=100)
         return web.json_response({"items": items})
 
+    def _read_saved_token(self):
+        if not self.token_path.is_file():
+            return None
+        try:
+            encrypted = self.token_path.read_bytes()
+            return self._fernet().decrypt(encrypted).decode("utf-8")
+        except (InvalidToken, UnicodeDecodeError, OSError, web.HTTPException):
+            log.exception("Saved Discord token could not be loaded; connect again from dashboard")
+            return None
+
     async def run(self):
         app = web.Application(middlewares=[self.auth_middleware], client_max_size=16 * 1024)
         app.router.add_get("/", self.index)
@@ -287,6 +297,16 @@ class Dashboard:
         await site.start()
         log.info("Dashboard listening on http://%s:%s", self.host, self.port)
         try:
+            saved_token = self._read_saved_token()
+            if saved_token:
+                try:
+                    ready = await self._start_bot(saved_token)
+                    if not ready:
+                        log.warning("Saved bot token connection is still pending")
+                except (discord.LoginFailure, discord.HTTPException):
+                    log.exception("Discord rejected the saved token; reconnect from dashboard")
+                except Exception:
+                    log.exception("Automatic Discord bot connection failed")
             await asyncio.Event().wait()
         finally:
             if self.bot_task and not self.bot_task.done():
