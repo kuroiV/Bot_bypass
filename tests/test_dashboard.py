@@ -193,6 +193,54 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_connect_rejects_invalid_discord_token_without_persisting_it(self):
+        from unittest.mock import AsyncMock, patch
+        from aiohttp import web
+        import discord
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+
+        async def scenario():
+            with tempfile.TemporaryDirectory() as directory:
+                dashboard.token_path = __import__("pathlib").Path(directory) / "discord-token.enc"
+                request = type("Request", (), {
+                    "json": AsyncMock(return_value={"token": "x" * 60}),
+                })()
+                with patch.object(
+                    dashboard, "_start_bot",
+                    new=AsyncMock(side_effect=discord.LoginFailure("invalid token")),
+                ):
+                    with self.assertRaises(web.HTTPUnauthorized):
+                        await dashboard.connect(request)
+                self.assertFalse(dashboard.token_path.exists())
+                self.assertEqual(dashboard.last_error, "Discord rejected the bot token.")
+
+        asyncio.run(scenario())
+
+    def test_connect_reports_gateway_failure_without_persisting_token(self):
+        from unittest.mock import AsyncMock, patch
+        from aiohttp import web
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+
+        async def scenario():
+            with tempfile.TemporaryDirectory() as directory:
+                dashboard.token_path = __import__("pathlib").Path(directory) / "discord-token.enc"
+                request = type("Request", (), {
+                    "json": AsyncMock(return_value={"token": "x" * 60}),
+                })()
+                with patch.object(
+                    dashboard, "_start_bot",
+                    new=AsyncMock(side_effect=OSError("gateway unavailable")),
+                ):
+                    with self.assertRaises(web.HTTPBadGateway):
+                        await dashboard.connect(request)
+                self.assertFalse(dashboard.token_path.exists())
+                self.assertIn("OSError", dashboard.last_error)
+                self.assertIn("gateway unavailable", dashboard.last_error)
+
+        asyncio.run(scenario())
+
     def test_dashboard_records_unexpected_bot_task_exit(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
