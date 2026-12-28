@@ -202,7 +202,7 @@ async def stats(interaction: discord.Interaction):
 
     data = await store.stats()
     lines = [
-        "• " + row["provider"] + ": " + str(row["amount"])
+        "• " + row["provider"] + ": " + str(row["amount"]) + " total (" + str(row["successful"]) + " ok / " + str(row["failed"]) + " failed)"
         for row in data["providers"]
     ]
     embed = discord.Embed(
