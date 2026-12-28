@@ -1,4 +1,3 @@
-import math
 import unittest
 
 from runtime_config import validate_runtime_config
