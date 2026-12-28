@@ -105,6 +105,29 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_settings_reject_boolean_and_fractional_integer_limits(self):
+        from unittest.mock import AsyncMock
+        from aiohttp import web
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+        dashboard.resolver = type("Resolver", (), {"timeout": 12, "max_redirects": 10})()
+        dashboard.rate_limiter = type("Limiter", (), {"limit": 5, "window_seconds": 60})()
+
+        async def scenario():
+            for payload in (
+                {"max_redirects": True},
+                {"max_redirects": 2.5},
+                {"rate_limit": False},
+                {"rate_window": 60.5},
+                {"timeout": float("nan")},
+                {"unexpected": "value"},
+            ):
+                request = type("Request", (), {"json": AsyncMock(return_value=payload)})()
+                with self.subTest(payload=payload):
+                    with self.assertRaises(web.HTTPBadRequest):
+                        await dashboard.update_settings(request)
+
+        asyncio.run(scenario())
+
     def test_dashboard_settings_change_writes_sanitized_audit_event(self):
         from unittest.mock import AsyncMock
         from rate_limit import SlidingWindowRateLimiter
