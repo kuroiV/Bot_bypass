@@ -247,17 +247,19 @@ class Dashboard:
                 self.auth_last_seen.pop(client_key, None)
                 request["dashboard_actor"] = username
 
-        # Browser POST requests must originate from this dashboard's own host.
-        # Requests without Origin remain usable for CLI clients, except when
-        # Fetch Metadata explicitly identifies a cross-site request.
+        # State-changing dashboard requests must prove same-origin intent.
+        # Missing Origin is accepted only when Fetch Metadata explicitly says
+        # same-origin; absent metadata is not sufficient CSRF protection.
         if response is None and request.method not in {"GET", "HEAD", "OPTIONS"}:
             origin = request.headers.get("Origin")
+            fetch_site = request.headers.get("Sec-Fetch-Site", "").lower()
             if origin:
                 parsed = urlsplit(origin)
-                if parsed.scheme not in {"http", "https"} or parsed.netloc.lower() != request.host.lower():
+                if (parsed.scheme not in {"http", "https"}
+                        or parsed.netloc.lower() != request.host.lower()):
                     response = web.Response(status=403, text="Cross-origin request blocked.")
-            elif request.headers.get("Sec-Fetch-Site", "").lower() == "cross-site":
-                response = web.Response(status=403, text="Cross-origin request blocked.")
+            elif fetch_site != "same-origin":
+                response = web.Response(status=403, text="Request origin could not be verified.")
 
         if response is None:
             try:
