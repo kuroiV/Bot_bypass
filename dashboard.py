@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hmac
+import ipaddress
 import json
 import logging
 import math
@@ -137,8 +138,26 @@ class Dashboard:
         self.request_monitor = request_monitor
         self.rate_limiter = rate_limiter
         self.access_policy = access_policy
-        self.host = os.getenv("DASHBOARD_HOST", "127.0.0.1")
-        self.port = int(os.getenv("DASHBOARD_PORT", "8080"))
+        self.host = os.getenv("DASHBOARD_HOST", "127.0.0.1").strip()
+        if not self.host:
+            raise ValueError("DASHBOARD_HOST must not be empty")
+        try:
+            host_ip = ipaddress.ip_address(self.host.strip("[]"))
+            is_loopback = host_ip.is_loopback
+        except ValueError:
+            is_loopback = self.host.lower() == "localhost"
+        allow_remote = os.getenv("DASHBOARD_ALLOW_REMOTE", "").strip().lower() in {"1", "true", "yes"}
+        if not is_loopback and not allow_remote:
+            raise ValueError(
+                "Non-loopback dashboard binding requires DASHBOARD_ALLOW_REMOTE=true "
+                "and a trusted HTTPS reverse proxy"
+            )
+        try:
+            self.port = int(os.getenv("DASHBOARD_PORT", "8080"))
+        except ValueError as exc:
+            raise ValueError("DASHBOARD_PORT must be an integer from 1 to 65535") from exc
+        if not 1 <= self.port <= 65535:
+            raise ValueError("DASHBOARD_PORT must be an integer from 1 to 65535")
         self.password = os.getenv("DASHBOARD_PASSWORD", "")
         self.encryption_key = os.getenv("TOKEN_ENCRYPTION_KEY", "")
         self.token_path = Path(os.getenv("BOT_TOKEN_FILE", "data/discord-token.enc"))
