@@ -78,7 +78,7 @@ button{cursor:pointer;border:1px solid #343b49;background:#202632;color:var(--te
 
 <section class="page" id="page-monitor"><div class="grid"><div class="card"><div class="small">STATUS</div><div class="metric" id="sstatus">—</div></div><div class="card"><div class="small">UPTIME</div><div class="metric" id="suptime">—</div></div><div class="card"><div class="small">LATENCY</div><div class="metric" id="sping">—</div></div><div class="card"><div class="small">GUILDS</div><div class="metric" id="sguilds">0</div></div></div><div class="card section"><div class="sectionhead"><h2>Recent events • auto-refresh every 5s</h2><button onclick="refresh()">Refresh logs</button></div><div class="field"><label for="loglevel">FILTER SEVERITY</label><select id="loglevel" onchange="renderLogs()"><option value="ALL">All events</option><option value="ERROR">Errors</option><option value="WARNING">Warnings</option><option value="INFO">Info</option></select></div><div id="alllogs"><div class="small">Waiting for events…</div></div></div></section>
 
-<section class="page" id="page-settings"><div class="card"><h2>Resolver configuration</h2><p class="small">Read-only runtime settings. Edit .env and restart the Python process to change these values.</p><div class="row section"><span>Request timeout</span><b id="timeoutval">—</b></div><div class="row section"><span>Maximum redirects</span><b id="redirectval">—</b></div><div class="row section"><span>Concurrent resolves</span><b id="concurrentval">—</b></div><div class="notice section">The resolver follows bounded public HTTP redirects and static redirects. It does not automate CAPTCHA, ad completion, account login, or human verification.</div></div></section>
+<section class="page" id="page-settings"><div class="card"><h2>Resolver configuration</h2><p class="small">Timeout and redirect limits apply immediately to new requests. Concurrent limit remains controlled by .env.</p><div class="field"><label for="settingtimeout">REQUEST TIMEOUT (SECONDS)</label><input id="settingtimeout" type="number" min="2" max="45" step="1" value="12"></div><div class="field"><label for="settingredirects">MAXIMUM REDIRECTS</label><input id="settingredirects" type="number" min="1" max="20" step="1" value="10"></div><div class="actions"><button class="primary" onclick="saveResolverSettings()">Save runtime settings</button><button onclick="refresh()">Reload values</button></div><div class="row section"><span>Concurrent resolves</span><b id="concurrentval">—</b></div><div class="notice section">The resolver follows bounded public HTTP redirects and static redirects. It does not automate CAPTCHA, ad completion, account login, or human verification. Runtime settings reset to .env values after process restart.</div></div></section>
 
 <section class="page" id="page-commands"><div class="card"><h2>Slash commands</h2><div class="tablewrap"><table><thead><tr><th>COMMAND</th><th>DESCRIPTION</th><th>ACCESS</th></tr></thead><tbody><tr><td>/bypass</td><td>Resolve a supported public URL</td><td><span class="tag">Everyone</span></td></tr><tr><td>/history</td><td>Show your recent resolutions</td><td><span class="tag">User</span></td></tr><tr><td>/providers</td><td>List recognized providers</td><td><span class="tag">Everyone</span></td></tr><tr><td>/stats</td><td>Show resolver usage statistics</td><td><span class="tag">Manage Server</span></td></tr></tbody></table></div><p class="small">Command definitions are in main.py and sync when the bot connects.</p></div></section>
 
@@ -100,6 +100,7 @@ let eventItems=[];function logline(x){return '<div class="log"><span class="smal
 function showPage(p){document.querySelectorAll('.page').forEach(x=>x.classList.remove('show'));$('page-'+p).classList.add('show');document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('active',x.dataset.page===p));$('pagetitle').textContent=({overview:'Overview',connect:'Connect Bot',monitor:'Monitoring',settings:'Bypass Settings',commands:'Commands',servers:'Servers',history:'History & Logs',security:'Security',system:'System'})[p]||p;location.hash=p;if(p==='history')loadHistory()}
 document.querySelectorAll('.nav').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showPage(a.dataset.page)}));
 async function connectBot(){const token=$('token').value.trim();if(!token){toast('Enter a bot token first.');return}const b=$('connectbtn');b.disabled=true;b.textContent='Connecting…';try{const d=await api('/api/connect',{token});$('token').value='';toast(d.message||'Connection request accepted.');await refresh()}catch(e){toast(e.message)}finally{b.disabled=false;b.textContent='Save & Connect Bot'}}
+async function saveResolverSettings(){const timeout=Number($('settingtimeout').value),max_redirects=Number($('settingredirects').value);try{const d=await api('/api/settings',{timeout,max_redirects});toast(d.message||'Resolver settings saved.');await refresh()}catch(e){toast(e.message)}}
 async function disconnectBot(){try{const d=await api('/api/disconnect',{});toast(d.message);await refresh()}catch(e){toast(e.message)}}
 async function forgetSavedToken(){if(!confirm('This will stop the bot and permanently delete its saved encrypted token. Continue?'))return;try{const d=await api('/api/token/forget',{});toast(d.message);await refresh()}catch(e){toast(e.message)}}
 let historyItems=[];
@@ -108,15 +109,16 @@ async function loadHistory(){try{const d=await api('/api/history');historyItems=
 function exportHistory(){if(!historyItems.length){toast('No history to export.');return}const columns=['created_at','provider','status','original_url','destination_url'];const safe=v=>{let s=String(v??'');if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};const csv=[columns.join(','),...historyItems.map(x=>columns.map(k=>safe(x[k])).join(','))].join('\r\n');const blob=new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='bot-bypass-history.csv';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);toast('CSV export started.')}
 
 async function clearHistory(){if(!confirm('Permanently clear all resolver history and reset usage totals?'))return;try{const d=await api('/api/history/clear',{});toast(d.message||'History cleared.');await loadHistory();await refresh()}catch(e){toast(e.message)}}
-async function refresh(){try{const d=await api('/api/status');const b=d.bot;$('lastconnect').textContent=d.connection?.last_connected_at||'Never';$('lasterror').textContent=d.connection?.last_error||'None';const on=b.connected;$('mstatus').textContent=on?'ONLINE':'OFFLINE';$('mguilds').textContent=b.guilds;$('mping').textContent=on?Math.round(b.latency*1000)+' ms':'—';$('mrequests').textContent=d.stats.total;$('botname').textContent=b.name||'No bot connected';$('botdetail').textContent=b.id?'ID '+b.id:'Connect a token to get started';$('botavatar').textContent=(b.name||'B').slice(0,1).toUpperCase();$('uptime').textContent=b.uptime||'—';$('botstate').textContent=on?'Connected':'Disconnected';$('connectstate').textContent=on?'Connected':'Not connected';$('topstatus').textContent=on?'Bot online':'Bot offline';$('topdot').className='dot '+(on?'on':'');$('botdot').className='dot '+(on?'on':'');$('sstatus').textContent=on?'ONLINE':'OFFLINE';$('suptime').textContent=b.uptime||'—';$('sping').textContent=on?Math.round(b.latency*1000)+' ms':'—';$('sguilds').textContent=b.guilds;$('timeoutval').textContent=d.config.timeout+' sec';$('redirectval').textContent=d.config.max_redirects;$('concurrentval').textContent=d.config.max_concurrent;$('pyver').textContent=d.system.python;$('platform').textContent=d.system.platform;$('guildrows').innerHTML=b.guild_list.length?b.guild_list.map(g=>'<tr><td>'+esc(g.name)+'</td><td>'+esc(g.id)+'</td><td>'+g.members+'</td></tr>').join(''):'<tr><td colspan="3" class="small">No servers available.</td></tr>';$('recentlogs').innerHTML=d.events.slice(0,5).map(logline).join('')||'<div class="small">No events yet.</div>';eventItems=Array.isArray(d.events)?d.events:[];renderLogs()}catch(e){$('topstatus').textContent='Dashboard error';toast(e.message)}}
+async function refresh(){try{const d=await api('/api/status');const b=d.bot;$('lastconnect').textContent=d.connection?.last_connected_at||'Never';$('lasterror').textContent=d.connection?.last_error||'None';const on=b.connected;$('mstatus').textContent=on?'ONLINE':'OFFLINE';$('mguilds').textContent=b.guilds;$('mping').textContent=on?Math.round(b.latency*1000)+' ms':'—';$('mrequests').textContent=d.stats.total;$('botname').textContent=b.name||'No bot connected';$('botdetail').textContent=b.id?'ID '+b.id:'Connect a token to get started';$('botavatar').textContent=(b.name||'B').slice(0,1).toUpperCase();$('uptime').textContent=b.uptime||'—';$('botstate').textContent=on?'Connected':'Disconnected';$('connectstate').textContent=on?'Connected':'Not connected';$('topstatus').textContent=on?'Bot online':'Bot offline';$('topdot').className='dot '+(on?'on':'');$('botdot').className='dot '+(on?'on':'');$('sstatus').textContent=on?'ONLINE':'OFFLINE';$('suptime').textContent=b.uptime||'—';$('sping').textContent=on?Math.round(b.latency*1000)+' ms':'—';$('sguilds').textContent=b.guilds;$('timeoutval')&&($('timeoutval').textContent=d.config.timeout+' sec');$('redirectval')&&($('redirectval').textContent=d.config.max_redirects);if($('settingtimeout'))$('settingtimeout').value=d.config.timeout;if($('settingredirects'))$('settingredirects').value=d.config.max_redirects;$('concurrentval').textContent=d.config.max_concurrent;$('pyver').textContent=d.system.python;$('platform').textContent=d.system.platform;$('guildrows').innerHTML=b.guild_list.length?b.guild_list.map(g=>'<tr><td>'+esc(g.name)+'</td><td>'+esc(g.id)+'</td><td>'+g.members+'</td></tr>').join(''):'<tr><td colspan="3" class="small">No servers available.</td></tr>';$('recentlogs').innerHTML=d.events.slice(0,5).map(logline).join('')||'<div class="small">No events yet.</div>';eventItems=Array.isArray(d.events)?d.events:[];renderLogs()}catch(e){$('topstatus').textContent='Dashboard error';toast(e.message)}}
 const initial=location.hash.slice(1);if(initial&&$('page-'+initial))showPage(initial);refresh();setInterval(refresh,5000);
 </script></body></html>"""
 
 
 class Dashboard:
-    def __init__(self, bot, store):
+    def __init__(self, bot, store, resolver=None):
         self.bot = bot
         self.store = store
+        self.resolver = resolver
         self.host = os.getenv("DASHBOARD_HOST", "127.0.0.1")
         self.port = int(os.getenv("DASHBOARD_PORT", "8080"))
         self.password = os.getenv("DASHBOARD_PASSWORD", "")
@@ -230,8 +232,8 @@ class Dashboard:
             "stats": stats, "events": list(EVENTS),
             "connection": {"last_connected_at": self.last_connected_at, "last_error": self.last_error},
             "config": {
-                "timeout": os.getenv("RESOLVE_TIMEOUT", "12"),
-                "max_redirects": os.getenv("MAX_REDIRECTS", "10"),
+                "timeout": self.resolver.timeout if self.resolver else float(os.getenv("RESOLVE_TIMEOUT", "12")),
+                "max_redirects": self.resolver.max_redirects if self.resolver else int(os.getenv("MAX_REDIRECTS", "10")),
                 "max_concurrent": os.getenv("MAX_CONCURRENT_RESOLVES", "4"),
             },
             "system": {"python": platform.python_version(), "platform": platform.system()},
@@ -360,6 +362,27 @@ class Dashboard:
         items = await self.store.recent_history(limit=100)
         return web.json_response({"items": items})
 
+    async def update_settings(self, request):
+        if self.resolver is None:
+            raise web.HTTPServiceUnavailable(text="Runtime resolver settings are unavailable.")
+        try:
+            data = await request.json()
+        except (ValueError, TypeError):
+            raise web.HTTPBadRequest(text="Request body must be valid JSON.")
+        if not isinstance(data, dict):
+            raise web.HTTPBadRequest(text="Settings must be a JSON object.")
+        try:
+            timeout = float(data.get("timeout"))
+            max_redirects = int(data.get("max_redirects"))
+        except (TypeError, ValueError, OverflowError):
+            raise web.HTTPBadRequest(text="Timeout and redirect limit must be numbers.")
+        if not 2 <= timeout <= 45 or not 1 <= max_redirects <= 20:
+            raise web.HTTPBadRequest(text="Timeout must be 2–45 seconds and redirects 1–20.")
+        self.resolver.timeout = timeout
+        self.resolver.max_redirects = max_redirects
+        log.info("Resolver runtime settings updated: timeout=%s, max_redirects=%s", timeout, max_redirects)
+        return web.json_response({"ok": True, "message": "Resolver settings applied to new requests."})
+
     async def clear_history(self, request):
         await self.store.clear_history()
         log.info("Resolver history and usage counters cleared from dashboard")
@@ -379,6 +402,7 @@ class Dashboard:
         app = web.Application(middlewares=[self.auth_middleware], client_max_size=16 * 1024)
         app.router.add_get("/", self.index)
         app.router.add_get("/api/status", self.status)
+        app.router.add_post("/api/settings", self.update_settings)
         app.router.add_post("/api/connect", self.connect)
         app.router.add_post("/api/disconnect", self.disconnect)
         app.router.add_post("/api/token/forget", self.forget_saved_token)
