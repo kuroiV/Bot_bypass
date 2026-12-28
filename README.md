@@ -6,7 +6,7 @@ Discord slash-command bot with an authenticated web control center for connectin
 
 1. Create a Discord application and Bot in the Discord Developer Portal.
 2. Copy `.env.example` to `.env`.
-3. Set a strong `DASHBOARD_PASSWORD`.
+3. Set a strong `DASHBOARD_PASSWORD` with at least 16 characters.
 4. Generate an encryption key:
    ```bash
    python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -64,6 +64,6 @@ The resolver follows bounded public HTTP redirects, retries temporary HTTP 429/5
 
 - Keep `.env`, `TOKEN_ENCRYPTION_KEY`, and `DASHBOARD_PASSWORD` private.
 - Back up the encryption key securely. Without it, saved tokens cannot be decrypted.
-- The dashboard uses HTTP Basic authentication with a per-client temporary lockout after five failed attempts (60 seconds). Lockout state is in memory and resets when the process restarts.
+- The dashboard uses HTTP Basic authentication and requires a password of at least 16 characters, with a per-client temporary lockout after five failed attempts (60 seconds). Lockout state is in memory and resets when the process restarts.
 - Use HTTPS for remote access. The dashboard is intended to bind to localhost by default; avoid exposing it directly to the public internet.
 - Never commit real Discord tokens or `.env`.
