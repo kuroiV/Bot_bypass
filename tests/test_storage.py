@@ -43,6 +43,37 @@ class StoreDashboardTests(unittest.TestCase):
 
             asyncio.run(scenario())
 
+    def test_initialize_fails_fast_on_corrupt_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "corrupt.sqlite3"
+            path.write_bytes(b"not a sqlite database")
+            store = Store(str(path))
+
+            async def scenario():
+                import sqlite3
+                with self.assertRaises(sqlite3.DatabaseError):
+                    await store.initialize()
+
+            asyncio.run(scenario())
+
+    def test_initialize_passes_sqlite_integrity_check_for_valid_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(str(Path(directory) / "valid.sqlite3"))
+
+            async def scenario():
+                await store.initialize()
+                await store.add_resolution(
+                    user_id=1, guild_id=None,
+                    original_url="https://short.example/a",
+                    destination_url="https://example.com/",
+                    provider="Example", status="RESOLVED",
+                    redirect_count=1, duration_ms=20,
+                )
+                await store.initialize()
+                self.assertEqual(len(await store.recent_history()), 1)
+
+            asyncio.run(scenario())
+
     def test_runtime_settings_persist_across_store_instances(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "settings.sqlite3")
