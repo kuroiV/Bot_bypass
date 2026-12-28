@@ -79,7 +79,7 @@ button{cursor:pointer;border:1px solid #343b49;background:#202632;color:var(--te
 
 <section class="page" id="page-monitor"><div class="card section"><div class="sectionhead"><h2>Live resolver requests</h2><span class="small" id="activecount">0 active</span></div><div class="tablewrap"><table><thead><tr><th>REQUEST</th><th>PROVIDER</th><th>HOST</th><th>ELAPSED</th></tr></thead><tbody id="activerequests"><tr><td colspan="4" class="small">No requests currently running.</td></tr></tbody></table></div></div><div class="grid"><div class="card"><div class="small">STATUS</div><div class="metric" id="sstatus">—</div></div><div class="card"><div class="small">UPTIME</div><div class="metric" id="suptime">—</div></div><div class="card"><div class="small">LATENCY</div><div class="metric" id="sping">—</div></div><div class="card"><div class="small">GUILDS</div><div class="metric" id="sguilds">0</div></div></div><div class="card section"><div class="sectionhead"><h2>Recent events • auto-refresh every 5s</h2><button onclick="refresh()">Refresh logs</button></div><div class="field"><label for="loglevel">FILTER SEVERITY</label><select id="loglevel" onchange="renderLogs()"><option value="ALL">All events</option><option value="ERROR">Errors</option><option value="WARNING">Warnings</option><option value="INFO">Info</option></select></div><div id="alllogs"><div class="small">Waiting for events…</div></div></div></section>
 
-<section class="page" id="page-settings"><div class="card"><h2>Resolver configuration</h2><p class="small">Timeout and redirect limits apply immediately to new requests. Concurrent limit remains controlled by .env.</p><div class="field"><label for="settingtimeout">REQUEST TIMEOUT (SECONDS)</label><input id="settingtimeout" type="number" min="2" max="45" step="1" value="12"></div><div class="field"><label for="settingredirects">MAXIMUM REDIRECTS</label><input id="settingredirects" type="number" min="1" max="20" step="1" value="10"></div><div class="sectionhead"><h2>Rate limit manager</h2><span class="small">Applies immediately and survives restart</span></div><div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="field"><label for="ratelimit">MAX REQUESTS PER USER</label><input id="ratelimit" type="number" min="1" max="100" step="1" value="5"></div><div class="field"><label for="ratewindow">WINDOW (SECONDS)</label><input id="ratewindow" type="number" min="5" max="3600" step="5" value="60"></div></div><div class="actions"><button class="primary" onclick="saveResolverSettings()">Save all settings</button><button onclick="refresh()">Reload values</button></div><div class="row section"><span>Concurrent resolves</span><b id="concurrentval">—</b></div><div class="notice section">Rate limits are scoped per user and server (DMs use a separate scope). Existing resolver safeguards remain active. Settings are stored in the local SQLite database.</div><div class="section"><div class="sectionhead"><h2>Access control</h2><span class="small">Deny rules override allow rules</span></div><div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="field"><label for="allowusers">WHITELIST USERS · DISCORD IDs</label><textarea id="allowusers" rows="4" placeholder="One Discord user ID per line"></textarea></div><div class="field"><label for="allowguilds">WHITELIST SERVERS · DISCORD IDs</label><textarea id="allowguilds" rows="4" placeholder="One server ID per line"></textarea></div><div class="field"><label for="denyusers">BLACKLIST USERS · DISCORD IDs</label><textarea id="denyusers" rows="4" placeholder="One Discord user ID per line"></textarea></div><div class="field"><label for="denyguilds">BLACKLIST SERVERS · DISCORD IDs</label><textarea id="denyguilds" rows="4" placeholder="One server ID per line"></textarea></div></div><div class="actions"><button class="primary" onclick="saveAccessPolicy()">Save access rules</button></div><div class="notice section">Whitelist users or servers skip the request quota. Blacklisted users or servers cannot use /bypass. IDs must be 17–20 digits; each list supports up to 500 entries. A blacklist entry always takes priority.</div></div><div class="section"><div class="sectionhead"><h2>Recently rate-limited users</h2><span class="small">Latest 100 rejected requests · IDs masked</span></div><div class="tablewrap"><table><thead><tr><th>TIME</th><th>USER</th><th>SCOPE</th><th>RETRY AFTER</th></tr></thead><tbody id="blockedrows"><tr><td colspan="4" class="small">No blocked requests recorded.</td></tr></tbody></table></div></div></div></section>
+<section class="page" id="page-settings"><div class="card"><h2>Resolver configuration</h2><p class="small">Timeout and redirect limits apply immediately to new requests. Concurrent limit remains controlled by .env.</p><div class="field"><label for="settingtimeout">REQUEST TIMEOUT (SECONDS)</label><input id="settingtimeout" type="number" min="2" max="45" step="1" value="12"></div><div class="field"><label for="settingredirects">MAXIMUM REDIRECTS</label><input id="settingredirects" type="number" min="1" max="20" step="1" value="10"></div><div class="sectionhead"><h2>Rate limit manager</h2><span class="small">Applies immediately and survives restart</span></div><div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="field"><label for="ratelimit">MAX REQUESTS PER USER</label><input id="ratelimit" type="number" min="1" max="100" step="1" value="5"></div><div class="field"><label for="ratewindow">WINDOW (SECONDS)</label><input id="ratewindow" type="number" min="5" max="3600" step="5" value="60"></div></div><div class="actions"><button class="primary" onclick="saveResolverSettings()">Save all settings</button><button onclick="refresh()">Reload values</button></div><div class="row section"><span>Concurrent resolves</span><b id="concurrentval">—</b></div><div class="notice section">Rate limits are scoped per user and server (DMs use a separate scope). Existing resolver safeguards remain active. Settings are stored in the local SQLite database.</div><div class="section"><div class="sectionhead"><h2>Configuration backup</h2><span class="small">JSON · secrets excluded</span></div><p class="small">Export resolver limits and access rules, or restore them from a previous backup. Discord tokens and dashboard credentials are never included.</p><div class="actions"><button onclick="exportConfig()">Export configuration</button><label class="pill" for="configfile" style="cursor:pointer">Choose backup JSON</label><input id="configfile" type="file" accept="application/json,.json" hidden onchange="importConfig(this)"></div></div><div class="section"><div class="sectionhead"><h2>Access control</h2><span class="small">Deny rules override allow rules</span></div><div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="field"><label for="allowusers">WHITELIST USERS · DISCORD IDs</label><textarea id="allowusers" rows="4" placeholder="One Discord user ID per line"></textarea></div><div class="field"><label for="allowguilds">WHITELIST SERVERS · DISCORD IDs</label><textarea id="allowguilds" rows="4" placeholder="One server ID per line"></textarea></div><div class="field"><label for="denyusers">BLACKLIST USERS · DISCORD IDs</label><textarea id="denyusers" rows="4" placeholder="One Discord user ID per line"></textarea></div><div class="field"><label for="denyguilds">BLACKLIST SERVERS · DISCORD IDs</label><textarea id="denyguilds" rows="4" placeholder="One server ID per line"></textarea></div></div><div class="actions"><button class="primary" onclick="saveAccessPolicy()">Save access rules</button></div><div class="notice section">Whitelist users or servers skip the request quota. Blacklisted users or servers cannot use /bypass. IDs must be 17–20 digits; each list supports up to 500 entries. A blacklist entry always takes priority.</div></div><div class="section"><div class="sectionhead"><h2>Recently rate-limited users</h2><span class="small">Latest 100 rejected requests · IDs masked</span></div><div class="tablewrap"><table><thead><tr><th>TIME</th><th>USER</th><th>SCOPE</th><th>RETRY AFTER</th></tr></thead><tbody id="blockedrows"><tr><td colspan="4" class="small">No blocked requests recorded.</td></tr></tbody></table></div></div></div></section>
 
 <section class="page" id="page-commands"><div class="card"><h2>Slash commands</h2><div class="tablewrap"><table><thead><tr><th>COMMAND</th><th>DESCRIPTION</th><th>ACCESS</th></tr></thead><tbody><tr><td>/bypass</td><td>Resolve a supported public URL</td><td><span class="tag">Everyone</span></td></tr><tr><td>/history</td><td>Show your recent resolutions</td><td><span class="tag">User</span></td></tr><tr><td>/providers</td><td>List recognized providers</td><td><span class="tag">Everyone</span></td></tr><tr><td>/stats</td><td>Show resolver usage statistics</td><td><span class="tag">Manage Server</span></td></tr></tbody></table></div><p class="small">Command definitions are in main.py and sync when the bot connects.</p></div></section>
 
@@ -107,6 +107,9 @@ async function connectBot(){const token=$('token').value.trim();if(!token){toast
 async function saveResolverSettings(){const timeout=Number($('settingtimeout').value),max_redirects=Number($('settingredirects').value),rate_limit=Number($('ratelimit').value),rate_window=Number($('ratewindow').value);try{const d=await api('/api/settings',{timeout,max_redirects,rate_limit,rate_window});toast(d.message||'Settings saved.');await refresh()}catch(e){toast(e.message)}}
 function idList(id){return $(''+id).value.split(/[\s,]+/).map(x=>x.trim()).filter(Boolean)}
 async function saveAccessPolicy(){const whitelist_users=idList('allowusers'),whitelist_guilds=idList('allowguilds'),blacklist_users=idList('denyusers'),blacklist_guilds=idList('denyguilds');try{const d=await api('/api/settings',{whitelist_users,whitelist_guilds,blacklist_users,blacklist_guilds});toast(d.message||'Access rules saved.');await refresh()}catch(e){toast(e.message)}}
+async function exportConfig(){try{const r=await fetch('/api/config/export',{headers:{'Accept':'application/json'}});if(!r.ok)throw Error('Could not export configuration.');const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='bot-bypass-config.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);toast('Configuration backup exported.')}catch(e){toast(e.message)}}
+async function importConfig(input){const file=input.files?.[0];if(!file)return;if(file.size>256*1024){toast('Backup file is too large (max 256 KB).');input.value='';return}if(!confirm('Restore settings from this backup? Current resolver and access settings will be replaced.')){input.value='';return}try{const backup=JSON.parse(await file.text());const d=await api('/api/config/import',backup);toast(d.message||'Configuration restored.');await refresh()}catch(e){toast(e.message)}finally{input.value=''}}
+
 async function disconnectBot(){try{const d=await api('/api/disconnect',{});toast(d.message);await refresh()}catch(e){toast(e.message)}}
 async function forgetSavedToken(){if(!confirm('This will stop the bot and permanently delete its saved encrypted token. Continue?'))return;try{const d=await api('/api/token/forget',{});toast(d.message);await refresh()}catch(e){toast(e.message)}}
 let historyItems=[];
@@ -473,6 +476,61 @@ class Dashboard:
         )
         return web.json_response({"ok": True, "message": "Resolver, rate limit and access rules saved."})
 
+    async def export_config(self, request):
+        saved = await self.store.get_settings() if hasattr(self.store, "get_settings") else {}
+        policy = self.access_policy.snapshot() if self.access_policy else {
+            "whitelist_users": [], "whitelist_guilds": [],
+            "blacklist_users": [], "blacklist_guilds": [],
+        }
+        settings = {
+            "timeout": float(saved.get("timeout", self.resolver.timeout if self.resolver else os.getenv("RESOLVE_TIMEOUT", "12"))),
+            "max_redirects": int(saved.get("max_redirects", self.resolver.max_redirects if self.resolver else os.getenv("MAX_REDIRECTS", "10"))),
+            "rate_limit": int(saved.get("rate_limit", self.rate_limiter.limit if self.rate_limiter else os.getenv("BYPASS_RATE_LIMIT", "5"))),
+            "rate_window": int(saved.get("rate_window", self.rate_limiter.window_seconds if self.rate_limiter else os.getenv("BYPASS_RATE_WINDOW", "60"))),
+        }
+        for key, default in policy.items():
+            try:
+                settings[key] = json.loads(saved.get(key, json.dumps(default)))
+            except (TypeError, ValueError):
+                settings[key] = default
+        payload = {
+            "format": "bot-bypass-config",
+            "version": 1,
+            "exported_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "settings": settings,
+            "excluded": ["discord_bot_token", "dashboard_password", "token_encryption_key"],
+        }
+        return web.json_response(payload, headers={"Content-Disposition": 'attachment; filename="bot-bypass-config.json"'})
+
+    async def import_config(self, request):
+        try:
+            data = await request.json()
+        except (ValueError, TypeError):
+            raise web.HTTPBadRequest(text="Backup must be valid JSON.")
+        if not isinstance(data, dict) or data.get("format") != "bot-bypass-config" or data.get("version") != 1:
+            raise web.HTTPBadRequest(text="Unsupported configuration backup format or version.")
+        settings = data.get("settings")
+        if not isinstance(settings, dict):
+            raise web.HTTPBadRequest(text="Backup settings must be a JSON object.")
+        allowed = {
+            "timeout", "max_redirects", "rate_limit", "rate_window",
+            "whitelist_users", "whitelist_guilds", "blacklist_users", "blacklist_guilds",
+        }
+        if set(settings) - allowed:
+            raise web.HTTPBadRequest(text="Backup contains unsupported settings.")
+        class ImportRequest:
+            def __init__(self, payload, actor):
+                self.payload = payload
+                self.actor = actor
+            async def json(self):
+                return self.payload
+            def get(self, key, default=None):
+                return self.actor if key == "dashboard_actor" else default
+        actor = request.get("dashboard_actor", "dashboard-admin")
+        response = await self.update_settings(ImportRequest(settings, actor))
+        await self._audit(request, "CONFIGURATION_IMPORTED", "resolver-and-access-policy", "Validated configuration backup restored; secrets were not imported.")
+        return web.json_response({"ok": True, "message": "Configuration restored successfully."}, status=response.status)
+
     async def clear_history(self, request):
         await self.store.clear_history()
         await self._audit(request, "RESOLVER_HISTORY_CLEARED", "resolver-history", "Resolver history and usage counters cleared.")
@@ -494,6 +552,8 @@ class Dashboard:
         app.router.add_get("/", self.index)
         app.router.add_get("/api/status", self.status)
         app.router.add_post("/api/settings", self.update_settings)
+        app.router.add_get("/api/config/export", self.export_config)
+        app.router.add_post("/api/config/import", self.import_config)
         app.router.add_post("/api/connect", self.connect)
         app.router.add_post("/api/disconnect", self.disconnect)
         app.router.add_post("/api/token/forget", self.forget_saved_token)
