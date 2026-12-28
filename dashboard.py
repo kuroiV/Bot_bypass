@@ -355,11 +355,13 @@ class Dashboard:
 
     def _bot_task_finished(self, task: asyncio.Task):
         if task.cancelled():
+            self.started_at = None
             self.last_error = "Discord bot task was cancelled."
             return
         try:
             error = task.exception()
         except asyncio.CancelledError:
+            self.started_at = None
             self.last_error = "Discord bot task was cancelled."
             return
         if error:
