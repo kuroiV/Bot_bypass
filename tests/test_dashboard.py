@@ -595,6 +595,30 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_authentication_rejects_malformed_origin_without_crashing(self):
+        key = Fernet.generate_key()
+        dashboard = self.make_dashboard("a-long-test-password", key)
+
+        async def scenario():
+            credential = base64.b64encode(
+                b"admin:a-long-test-password"
+            ).decode()
+            request = make_mocked_request(
+                "POST", "/api/connect",
+                headers={
+                    "Authorization": "Basic " + credential,
+                    "Origin": "https://[",
+                },
+            )
+
+            async def handler(_request):
+                self.fail("Handler must not run for a malformed Origin header")
+
+            response = await dashboard.auth_middleware(request, handler)
+            self.assertEqual(response.status, 403)
+
+        asyncio.run(scenario())
+
     def test_authentication_rejects_mutation_without_origin_metadata(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
