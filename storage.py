@@ -24,6 +24,12 @@ class Store:
 
     def _initialize_sync(self):
         with self._connect() as db:
+            integrity = db.execute("PRAGMA quick_check").fetchone()
+            if integrity is None or integrity[0] != "ok":
+                detail = integrity[0] if integrity else "no result"
+                raise sqlite3.DatabaseError(
+                    f"SQLite integrity check failed: {str(detail)[:240]}"
+                )
             db.execute("""
                 CREATE TABLE IF NOT EXISTS resolutions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
