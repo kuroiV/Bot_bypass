@@ -26,8 +26,22 @@ class StoreDashboardTests(unittest.TestCase):
                 self.assertEqual(len(rows), 1)
                 self.assertEqual(rows[0]["provider"], "Example")
                 self.assertEqual(rows[0]["status"], "RESOLVED")
-                self.assertEqual((await store.stats())["total"], 1)
-                self.assertEqual(sum(day["amount"] for day in (await store.stats())["daily"]), 1)
+                await store.add_resolution(
+                    user_id=789,
+                    guild_id=456,
+                    original_url="https://short.example/b",
+                    destination_url="https://short.example/b",
+                    provider="Example",
+                    status="HTTP_503",
+                    redirect_count=0,
+                )
+                stats = await store.stats()
+                self.assertEqual(stats["total"], 2)
+                self.assertEqual(sum(day["amount"] for day in stats["daily"]), 2)
+                provider = next(row for row in stats["providers"] if row["provider"] == "Example")
+                self.assertEqual(provider["amount"], 2)
+                self.assertEqual(provider["successful"], 1)
+                self.assertEqual(provider["failed"], 1)
 
                 await store.clear_history()
                 self.assertEqual(await store.recent_history(limit=10), [])
