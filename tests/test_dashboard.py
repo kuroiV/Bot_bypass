@@ -14,6 +14,14 @@ class Dummy:
     pass
 
 
+class DummyStore:
+    def __init__(self):
+        self.cleared = False
+
+    async def clear_history(self):
+        self.cleared = True
+
+
 class DashboardSecurityTests(unittest.TestCase):
     def make_dashboard(self, password, key):
         env = {
@@ -24,6 +32,20 @@ class DashboardSecurityTests(unittest.TestCase):
         }
         with patch.dict(os.environ, env, clear=False):
             return Dashboard(Dummy(), Dummy())
+
+    def test_dashboard_clear_history_resets_store(self):
+        key = Fernet.generate_key()
+        dashboard = self.make_dashboard("a-long-test-password", key)
+        dashboard.store = DummyStore()
+
+        async def scenario():
+            from aiohttp.test_utils import make_mocked_request
+            request = make_mocked_request("POST", "/api/history/clear")
+            response = await dashboard.clear_history(request)
+            self.assertEqual(response.status, 200)
+            self.assertTrue(dashboard.store.cleared)
+
+        asyncio.run(scenario())
 
     def test_fernet_key_is_accepted(self):
         key = Fernet.generate_key()
