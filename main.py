@@ -21,14 +21,11 @@ logging.basicConfig(
 )
 log = logging.getLogger("cancer666")
 
-TOKEN = os.getenv("DISCORD_TOKEN", "").strip()
 DATABASE_PATH = os.getenv("DATABASE_PATH", "data/cancer666.sqlite3")
 TIMEOUT = float(os.getenv("RESOLVE_TIMEOUT", "12"))
 MAX_REDIRECTS = int(os.getenv("MAX_REDIRECTS", "10"))
 MAX_CONCURRENT = int(os.getenv("MAX_CONCURRENT_RESOLVES", "4"))
 
-if not TOKEN:
-    raise SystemExit("DISCORD_TOKEN is missing. Copy .env.example to .env.")
 if MAX_CONCURRENT < 1:
     raise SystemExit("MAX_CONCURRENT_RESOLVES must be at least 1.")
 
@@ -207,5 +204,15 @@ async def stats(interaction: discord.Interaction):
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
+async def run_services():
+    from dashboard import Dashboard
+    await store.initialize()
+    dashboard = Dashboard(bot, store)
+    await dashboard.run()
+
+
 if __name__ == "__main__":
-    bot.run(TOKEN, log_handler=None)
+    try:
+        asyncio.run(run_services())
+    except KeyboardInterrupt:
+        pass
