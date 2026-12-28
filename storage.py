@@ -61,6 +61,17 @@ class Store:
                     value TEXT NOT NULL
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS audit_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    actor TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    target TEXT NOT NULL,
+                    details TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            db.execute("CREATE INDEX IF NOT EXISTS idx_audit_events_id ON audit_events(id DESC)")
 
     async def add_resolution(self, user_id, guild_id, original_url,
                              destination_url, provider, status, redirect_count,
@@ -208,3 +219,33 @@ class Store:
                 "ON CONFLICT(name) DO UPDATE SET value=excluded.value",
                 list(values.items()),
             )
+
+
+    async def add_audit_event(self, actor, action, target="dashboard", details=""):
+        values = (str(actor)[:64], str(action)[:80], str(target)[:120], str(details)[:500])
+        async with self._lock:
+            await asyncio.to_thread(self._add_audit_event_sync, values)
+
+    def _add_audit_event_sync(self, values):
+        with self._connect() as db:
+            db.execute(
+                "INSERT INTO audit_events(actor, action, target, details) VALUES (?, ?, ?, ?)",
+                values,
+            )
+            db.execute("""
+                DELETE FROM audit_events
+                WHERE id NOT IN (SELECT id FROM audit_events ORDER BY id DESC LIMIT 1000)
+            """)
+
+    async def recent_audit_events(self, limit=100):
+        limit = max(1, min(int(limit), 200))
+        async with self._lock:
+            return await asyncio.to_thread(self._recent_audit_events_sync, limit)
+
+    def _recent_audit_events_sync(self, limit):
+        with self._connect() as db:
+            rows = db.execute("""
+                SELECT actor, action, target, details, created_at
+                FROM audit_events ORDER BY id DESC LIMIT ?
+            """, (limit,)).fetchall()
+            return [dict(row) for row in rows]
