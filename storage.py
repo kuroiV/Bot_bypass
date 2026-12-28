@@ -139,7 +139,7 @@ class Store:
         with self._connect() as db:
             rows = db.execute("""
                 SELECT original_url, destination_url, provider, status,
-                       redirect_count, created_at
+                       redirect_count, duration_ms, created_at
                 FROM resolutions ORDER BY id DESC LIMIT ?
             """, (limit,)).fetchall()
             return [dict(row) for row in rows]
