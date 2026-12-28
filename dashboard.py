@@ -327,6 +327,7 @@ class Dashboard:
 
     async def _disconnect_bot_locked(self):
         if self.bot_task and not self.bot_task.done():
+            self.bot_was_closed = True
             if not self.bot.is_closed():
                 await self.bot.close()
             try:
