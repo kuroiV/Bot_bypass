@@ -1,0 +1,211 @@
+"""Discord entry point for the CANCER666 link resolver."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from urllib.parse import urlparse
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+from dotenv import load_dotenv
+
+from resolver import LinkResolver, ResolverError, PROVIDERS
+from storage import Store
+
+load_dotenv()
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+log = logging.getLogger("cancer666")
+
+TOKEN = os.getenv("DISCORD_TOKEN", "").strip()
+DATABASE_PATH = os.getenv("DATABASE_PATH", "data/cancer666.sqlite3")
+TIMEOUT = float(os.getenv("RESOLVE_TIMEOUT", "12"))
+MAX_REDIRECTS = int(os.getenv("MAX_REDIRECTS", "10"))
+MAX_CONCURRENT = int(os.getenv("MAX_CONCURRENT_RESOLVES", "4"))
+
+if not TOKEN:
+    raise SystemExit("DISCORD_TOKEN is missing. Copy .env.example to .env.")
+if MAX_CONCURRENT < 1:
+    raise SystemExit("MAX_CONCURRENT_RESOLVES must be at least 1.")
+
+resolver = LinkResolver(timeout=TIMEOUT, max_redirects=MAX_REDIRECTS)
+store = Store(DATABASE_PATH)
+resolve_slots = asyncio.Semaphore(MAX_CONCURRENT)
+
+
+class CancerBot(commands.Bot):
+    async def setup_hook(self):
+        await store.initialize()
+        synced = await self.tree.sync()
+        log.info("Synced %d application commands", len(synced))
+
+
+bot = CancerBot(command_prefix="!", intents=discord.Intents.default())
+
+
+def clip(value: str, limit: int = 900) -> str:
+    return value if len(value) <= limit else value[:limit - 3] + "..."
+
+
+def make_embed(result):
+    successful = result.status == "RESOLVED"
+    embed = discord.Embed(
+        title="CANCER666",
+        description=(
+            "Link processed successfully."
+            if successful else "Resolution stopped at an intermediate page."
+        ),
+        color=discord.Color.green() if successful else discord.Color.orange(),
+    )
+    embed.add_field(name="Destination", value=clip(result.destination_url), inline=False)
+    embed.add_field(name="Provider", value=result.provider, inline=True)
+    embed.add_field(
+        name="Redirects", value=str(max(0, len(result.chain) - 1)), inline=True
+    )
+    embed.add_field(name="Status", value=result.status, inline=True)
+
+    if result.delta_flow:
+        delta_labels = {
+            "GET_KEY": "Delta Get Key page detected",
+            "CREATE_KEY": "Delta Create Key page detected",
+            "KEY_SYSTEM_DETECTED": "Delta key system detected",
+        }
+        embed.add_field(
+            name="Delta workflow",
+            value=delta_labels[result.delta_flow],
+            inline=False,
+        )
+        embed.add_field(
+            name="Next stage",
+            value=(
+                "Complete any account, advertisement, CAPTCHA, or human "
+                "verification steps on Delta's official page."
+            ),
+            inline=False,
+        )
+
+    embed.set_footer(text="CANCER666 • Universal Link Resolver")
+    return embed
+
+
+@bot.event
+async def on_ready():
+    log.info("Connected as %s", bot.user)
+
+
+@bot.tree.command(name="bypass", description="Resolve a supported public URL")
+@app_commands.describe(link="HTTP or HTTPS link")
+async def bypass(interaction: discord.Interaction, link: str):
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    try:
+        async with resolve_slots:
+            result = await resolver.resolve(link)
+
+        await store.add_resolution(
+            interaction.user.id,
+            interaction.guild_id,
+            result.original_url,
+            result.destination_url,
+            result.provider,
+            result.status,
+            max(0, len(result.chain) - 1),
+        )
+
+        view = discord.ui.View(timeout=180)
+        parsed = urlparse(result.destination_url)
+        if parsed.scheme in {"http", "https"} and parsed.hostname:
+            view.add_item(discord.ui.Button(
+                label="OPEN DESTINATION",
+                style=discord.ButtonStyle.link,
+                url=result.destination_url,
+            ))
+
+        await interaction.followup.send(
+            embed=make_embed(result), view=view, ephemeral=True
+        )
+    except (ResolverError, ValueError) as exc:
+        await interaction.followup.send(
+            embed=discord.Embed(
+                title="CANCER666 • Resolution Failed",
+                description=str(exc)[:1000],
+                color=discord.Color.red(),
+            ),
+            ephemeral=True,
+        )
+    except Exception:
+        log.exception("Unexpected /bypass failure")
+        await interaction.followup.send(
+            "Internal resolver error. The incident was logged.",
+            ephemeral=True,
+        )
+
+
+@bot.tree.command(name="history", description="Show your recent resolutions")
+async def history(interaction: discord.Interaction):
+    rows = await store.history(interaction.user.id)
+    if not rows:
+        await interaction.response.send_message(
+            "No resolution history yet.", ephemeral=True
+        )
+        return
+
+    embed = discord.Embed(
+        title="CANCER666 • Your History", color=discord.Color.blurple()
+    )
+    for index, row in enumerate(rows, start=1):
+        value = (
+            "Source: " + clip(row["original_url"], 160) + "\n"
+            + "Destination: " + clip(row["destination_url"], 160) + "\n"
+            + "Redirects: " + str(row["redirect_count"])
+            + " • " + row["created_at"]
+        )
+        embed.add_field(
+            name=str(index) + ". " + row["provider"] + " • " + row["status"],
+            value=value,
+            inline=False,
+        )
+    await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
+@bot.tree.command(name="providers", description="List recognized providers")
+async def providers(interaction: discord.Interaction):
+    names = sorted(set(PROVIDERS.values()) | {"Delta", "Unknown"})
+    embed = discord.Embed(
+        title="CANCER666 • Provider Detection",
+        description="\n".join("• " + name for name in names),
+        color=discord.Color.blurple(),
+    )
+    await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
+@bot.tree.command(name="stats", description="Show resolver usage statistics")
+async def stats(interaction: discord.Interaction):
+    if interaction.guild and not interaction.user.guild_permissions.manage_guild:
+        await interaction.response.send_message(
+            "Manage Server permission is required.", ephemeral=True
+        )
+        return
+
+    data = await store.stats()
+    lines = [
+        "• " + row["provider"] + ": " + str(row["amount"])
+        for row in data["providers"]
+    ]
+    embed = discord.Embed(
+        title="CANCER666 • Resolver Statistics",
+        color=discord.Color.blurple(),
+    )
+    embed.add_field(name="Total resolutions", value=str(data["total"]))
+    embed.add_field(
+        name="Top providers", value="\n".join(lines) or "No data yet",
+        inline=False,
+    )
+    await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
+if __name__ == "__main__":
+    bot.run(TOKEN, log_handler=None)
