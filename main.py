@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from urllib.parse import urlparse
 
 import discord
@@ -112,8 +113,10 @@ async def bypass(interaction: discord.Interaction, link: str):
         return
     await interaction.response.defer(ephemeral=True, thinking=True)
     try:
+        started = time.perf_counter()
         async with resolve_slots:
             result = await resolver.resolve(link)
+        duration_ms = round((time.perf_counter() - started) * 1000)
 
         await store.add_resolution(
             interaction.user.id,
@@ -123,6 +126,7 @@ async def bypass(interaction: discord.Interaction, link: str):
             result.provider,
             result.status,
             max(0, len(result.chain) - 1),
+            duration_ms,
         )
 
         view = discord.ui.View(timeout=180)
