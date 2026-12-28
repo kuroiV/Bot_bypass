@@ -191,8 +191,12 @@ class Dashboard:
         attempts, locked_until = self.auth_failures.get(client_key, (0, 0.0))
         if locked_until > now:
             response = web.Response(status=429, text="Too many login attempts. Try again later.", headers={"Retry-After": str(max(1, int(locked_until - now)))})
-        elif not self.password or self.password.startswith("change-this"):
-            response = web.Response(status=503, text="Set a strong DASHBOARD_PASSWORD in .env.")
+        elif (len(self.password) < 16
+              or self.password.startswith("change-this")):
+            response = web.Response(
+                status=503,
+                text="Set a DASHBOARD_PASSWORD with at least 16 characters in .env.",
+            )
         else:
             header = request.headers.get("Authorization", "")
             try:
