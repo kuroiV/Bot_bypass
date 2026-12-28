@@ -55,8 +55,13 @@ class PublicOnlyResolver(aiohttp.abc.AbstractResolver):
         resolved = []
         seen = set()
         for record in records:
-            address = record[4][0]
-            if not ipaddress.ip_address(address).is_global:
+            try:
+                address = record[4][0]
+                parsed_address = ipaddress.ip_address(address)
+            except (IndexError, TypeError, ValueError) as exc:
+                # Fail closed: never skip an address we cannot validate.
+                raise OSError("DNS returned an invalid address") from exc
+            if not parsed_address.is_global:
                 raise OSError("URL resolves to a non-public address")
             if address in seen:
                 continue
@@ -77,6 +82,8 @@ def normalize_url(value: str) -> str:
     value = value.strip()
     if not value or len(value) > 4096:
         raise ResolverError("URL is empty or exceeds 4096 characters")
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ResolverError("URL contains invalid control characters")
     if not re.match(r"^https?://", value, re.I):
         value = "https://" + value
     parsed = urlparse(value)
