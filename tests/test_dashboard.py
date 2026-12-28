@@ -209,6 +209,49 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_unexpected_bot_exit_clears_uptime(self):
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+        dashboard.started_at = 123.0
+
+        async def scenario():
+            async def fail():
+                raise RuntimeError("gateway crashed")
+            task = asyncio.create_task(fail())
+            with self.assertRaises(RuntimeError):
+                await task
+            dashboard._bot_task_finished(task)
+            self.assertIsNone(dashboard.started_at)
+            self.assertIn("gateway crashed", dashboard.last_error)
+
+        asyncio.run(scenario())
+
+    def test_disconnect_closes_client_after_bot_task_already_exited(self):
+        class FakeBot:
+            def __init__(self):
+                self.closed = False
+                self.close_calls = 0
+            def is_closed(self):
+                return self.closed
+            async def close(self):
+                self.close_calls += 1
+                self.closed = True
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+        fake = FakeBot()
+        dashboard.bot = fake
+
+        async def scenario():
+            async def finished():
+                return None
+            dashboard.bot_task = asyncio.create_task(finished())
+            await dashboard.bot_task
+            await dashboard._disconnect_bot_locked()
+            self.assertTrue(fake.closed)
+            self.assertEqual(fake.close_calls, 1)
+            self.assertTrue(dashboard.bot_was_closed)
+
+        asyncio.run(scenario())
+
     def test_update_resolver_settings_validates_and_applies_values(self):
         from unittest.mock import AsyncMock
         class Resolver:
