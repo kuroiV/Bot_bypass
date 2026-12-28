@@ -99,8 +99,11 @@ class Store:
                 "SELECT value FROM counters WHERE name = 'total_resolutions'"
             ).fetchone()
             providers = db.execute("""
-                SELECT provider, COUNT(*) AS amount FROM resolutions
-                GROUP BY provider ORDER BY amount DESC LIMIT 5
+                SELECT provider, COUNT(*) AS amount,
+                       SUM(CASE WHEN status = 'RESOLVED' THEN 1 ELSE 0 END) AS successful,
+                       SUM(CASE WHEN status = 'RESOLVED' THEN 0 ELSE 1 END) AS failed
+                FROM resolutions
+                GROUP BY provider ORDER BY amount DESC LIMIT 10
             """).fetchall()
             return {
                 "total": int(total["value"]) if total else 0,
