@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hmac
+import json
 import logging
 import os
 import platform
@@ -78,7 +79,7 @@ button{cursor:pointer;border:1px solid #343b49;background:#202632;color:var(--te
 
 <section class="page" id="page-monitor"><div class="card section"><div class="sectionhead"><h2>Live resolver requests</h2><span class="small" id="activecount">0 active</span></div><div class="tablewrap"><table><thead><tr><th>REQUEST</th><th>PROVIDER</th><th>HOST</th><th>ELAPSED</th></tr></thead><tbody id="activerequests"><tr><td colspan="4" class="small">No requests currently running.</td></tr></tbody></table></div></div><div class="grid"><div class="card"><div class="small">STATUS</div><div class="metric" id="sstatus">—</div></div><div class="card"><div class="small">UPTIME</div><div class="metric" id="suptime">—</div></div><div class="card"><div class="small">LATENCY</div><div class="metric" id="sping">—</div></div><div class="card"><div class="small">GUILDS</div><div class="metric" id="sguilds">0</div></div></div><div class="card section"><div class="sectionhead"><h2>Recent events • auto-refresh every 5s</h2><button onclick="refresh()">Refresh logs</button></div><div class="field"><label for="loglevel">FILTER SEVERITY</label><select id="loglevel" onchange="renderLogs()"><option value="ALL">All events</option><option value="ERROR">Errors</option><option value="WARNING">Warnings</option><option value="INFO">Info</option></select></div><div id="alllogs"><div class="small">Waiting for events…</div></div></div></section>
 
-<section class="page" id="page-settings"><div class="card"><h2>Resolver configuration</h2><p class="small">Timeout and redirect limits apply immediately to new requests. Concurrent limit remains controlled by .env.</p><div class="field"><label for="settingtimeout">REQUEST TIMEOUT (SECONDS)</label><input id="settingtimeout" type="number" min="2" max="45" step="1" value="12"></div><div class="field"><label for="settingredirects">MAXIMUM REDIRECTS</label><input id="settingredirects" type="number" min="1" max="20" step="1" value="10"></div><div class="sectionhead"><h2>Rate limit manager</h2><span class="small">Applies immediately and survives restart</span></div><div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="field"><label for="ratelimit">MAX REQUESTS PER USER</label><input id="ratelimit" type="number" min="1" max="100" step="1" value="5"></div><div class="field"><label for="ratewindow">WINDOW (SECONDS)</label><input id="ratewindow" type="number" min="5" max="3600" step="5" value="60"></div></div><div class="actions"><button class="primary" onclick="saveResolverSettings()">Save all settings</button><button onclick="refresh()">Reload values</button></div><div class="row section"><span>Concurrent resolves</span><b id="concurrentval">—</b></div><div class="notice section">Rate limits are scoped per user and server (DMs use a separate scope). Existing resolver safeguards remain active. Settings are stored in the local SQLite database.</div><div class="section"><div class="sectionhead"><h2>Recently rate-limited users</h2><span class="small">Latest 100 rejected requests · IDs masked</span></div><div class="tablewrap"><table><thead><tr><th>TIME</th><th>USER</th><th>SCOPE</th><th>RETRY AFTER</th></tr></thead><tbody id="blockedrows"><tr><td colspan="4" class="small">No blocked requests recorded.</td></tr></tbody></table></div></div></div></section>
+<section class="page" id="page-settings"><div class="card"><h2>Resolver configuration</h2><p class="small">Timeout and redirect limits apply immediately to new requests. Concurrent limit remains controlled by .env.</p><div class="field"><label for="settingtimeout">REQUEST TIMEOUT (SECONDS)</label><input id="settingtimeout" type="number" min="2" max="45" step="1" value="12"></div><div class="field"><label for="settingredirects">MAXIMUM REDIRECTS</label><input id="settingredirects" type="number" min="1" max="20" step="1" value="10"></div><div class="sectionhead"><h2>Rate limit manager</h2><span class="small">Applies immediately and survives restart</span></div><div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="field"><label for="ratelimit">MAX REQUESTS PER USER</label><input id="ratelimit" type="number" min="1" max="100" step="1" value="5"></div><div class="field"><label for="ratewindow">WINDOW (SECONDS)</label><input id="ratewindow" type="number" min="5" max="3600" step="5" value="60"></div></div><div class="actions"><button class="primary" onclick="saveResolverSettings()">Save all settings</button><button onclick="refresh()">Reload values</button></div><div class="row section"><span>Concurrent resolves</span><b id="concurrentval">—</b></div><div class="notice section">Rate limits are scoped per user and server (DMs use a separate scope). Existing resolver safeguards remain active. Settings are stored in the local SQLite database.</div><div class="section"><div class="sectionhead"><h2>Access control</h2><span class="small">Deny rules override allow rules</span></div><div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="field"><label for="allowusers">WHITELIST USERS · DISCORD IDs</label><textarea id="allowusers" rows="4" placeholder="One Discord user ID per line"></textarea></div><div class="field"><label for="allowguilds">WHITELIST SERVERS · DISCORD IDs</label><textarea id="allowguilds" rows="4" placeholder="One server ID per line"></textarea></div><div class="field"><label for="denyusers">BLACKLIST USERS · DISCORD IDs</label><textarea id="denyusers" rows="4" placeholder="One Discord user ID per line"></textarea></div><div class="field"><label for="denyguilds">BLACKLIST SERVERS · DISCORD IDs</label><textarea id="denyguilds" rows="4" placeholder="One server ID per line"></textarea></div></div><div class="actions"><button class="primary" onclick="saveAccessPolicy()">Save access rules</button></div><div class="notice section">Whitelist users or servers skip the request quota. Blacklisted users or servers cannot use /bypass. IDs must be 17–20 digits; each list supports up to 500 entries. A blacklist entry always takes priority.</div></div><div class="section"><div class="sectionhead"><h2>Recently rate-limited users</h2><span class="small">Latest 100 rejected requests · IDs masked</span></div><div class="tablewrap"><table><thead><tr><th>TIME</th><th>USER</th><th>SCOPE</th><th>RETRY AFTER</th></tr></thead><tbody id="blockedrows"><tr><td colspan="4" class="small">No blocked requests recorded.</td></tr></tbody></table></div></div></div></section>
 
 <section class="page" id="page-commands"><div class="card"><h2>Slash commands</h2><div class="tablewrap"><table><thead><tr><th>COMMAND</th><th>DESCRIPTION</th><th>ACCESS</th></tr></thead><tbody><tr><td>/bypass</td><td>Resolve a supported public URL</td><td><span class="tag">Everyone</span></td></tr><tr><td>/history</td><td>Show your recent resolutions</td><td><span class="tag">User</span></td></tr><tr><td>/providers</td><td>List recognized providers</td><td><span class="tag">Everyone</span></td></tr><tr><td>/stats</td><td>Show resolver usage statistics</td><td><span class="tag">Manage Server</span></td></tr></tbody></table></div><p class="small">Command definitions are in main.py and sync when the bot connects.</p></div></section>
 
@@ -104,6 +105,8 @@ function showPage(p){document.querySelectorAll('.page').forEach(x=>x.classList.r
 document.querySelectorAll('.nav').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showPage(a.dataset.page)}));
 async function connectBot(){const token=$('token').value.trim();if(!token){toast('Enter a bot token first.');return}const b=$('connectbtn');b.disabled=true;b.textContent='Connecting…';try{const d=await api('/api/connect',{token});$('token').value='';toast(d.message||'Connection request accepted.');await refresh()}catch(e){toast(e.message)}finally{b.disabled=false;b.textContent='Save & Connect Bot'}}
 async function saveResolverSettings(){const timeout=Number($('settingtimeout').value),max_redirects=Number($('settingredirects').value),rate_limit=Number($('ratelimit').value),rate_window=Number($('ratewindow').value);try{const d=await api('/api/settings',{timeout,max_redirects,rate_limit,rate_window});toast(d.message||'Settings saved.');await refresh()}catch(e){toast(e.message)}}
+function idList(id){return $(''+id).value.split(/[\\s,]+/).map(x=>x.trim()).filter(Boolean)}
+async function saveAccessPolicy(){const whitelist_users=idList('allowusers'),whitelist_guilds=idList('allowguilds'),blacklist_users=idList('denyusers'),blacklist_guilds=idList('denyguilds');try{const d=await api('/api/settings',{whitelist_users,whitelist_guilds,blacklist_users,blacklist_guilds});toast(d.message||'Access rules saved.');await refresh()}catch(e){toast(e.message)}}
 async function disconnectBot(){try{const d=await api('/api/disconnect',{});toast(d.message);await refresh()}catch(e){toast(e.message)}}
 async function forgetSavedToken(){if(!confirm('This will stop the bot and permanently delete its saved encrypted token. Continue?'))return;try{const d=await api('/api/token/forget',{});toast(d.message);await refresh()}catch(e){toast(e.message)}}
 let historyItems=[];
@@ -112,18 +115,19 @@ async function loadHistory(){try{const d=await api('/api/history');historyItems=
 function exportHistory(){if(!historyItems.length){toast('No history to export.');return}const columns=['created_at','provider','status','original_url','destination_url'];const safe=v=>{let s=String(v??'');if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};const csv=[columns.join(','),...historyItems.map(x=>columns.map(k=>safe(x[k])).join(','))].join('\r\n');const blob=new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='bot-bypass-history.csv';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);toast('CSV export started.')}
 
 async function clearHistory(){if(!confirm('Permanently clear all resolver history and reset usage totals?'))return;try{const d=await api('/api/history/clear',{});toast(d.message||'History cleared.');await loadHistory();await refresh()}catch(e){toast(e.message)}}
-async function refresh(){try{const d=await api('/api/status');const b=d.bot;renderDaily(d.stats.daily);renderProviders(d.stats);renderActiveRequests(d.active_requests);const blocked=Array.isArray(d.rate_limited)?d.rate_limited:[];$('blockedrows').innerHTML=blocked.length?blocked.map(x=>'<tr><td>'+esc(x.time)+'</td><td>'+esc(x.user)+'</td><td>'+esc(x.scope)+'</td><td>'+Number(x.retry_after||0)+' sec</td></tr>').join(''):'<tr><td colspan="4" class="small">No blocked requests recorded.</td></tr>';$('lastconnect').textContent=d.connection?.last_connected_at||'Never';$('lasterror').textContent=d.connection?.last_error||'None';const on=b.connected;$('mstatus').textContent=on?'ONLINE':'OFFLINE';$('mguilds').textContent=b.guilds;$('mping').textContent=on?Math.round(b.latency*1000)+' ms':'—';$('mrequests').textContent=d.stats.total;$('botname').textContent=b.name||'No bot connected';$('botdetail').textContent=b.id?'ID '+b.id:'Connect a token to get started';$('botavatar').textContent=(b.name||'B').slice(0,1).toUpperCase();$('uptime').textContent=b.uptime||'—';$('botstate').textContent=on?'Connected':'Disconnected';$('connectstate').textContent=on?'Connected':'Not connected';$('topstatus').textContent=on?'Bot online':'Bot offline';$('topdot').className='dot '+(on?'on':'');$('botdot').className='dot '+(on?'on':'');$('sstatus').textContent=on?'ONLINE':'OFFLINE';$('suptime').textContent=b.uptime||'—';$('sping').textContent=on?Math.round(b.latency*1000)+' ms':'—';$('sguilds').textContent=b.guilds;$('timeoutval')&&($('timeoutval').textContent=d.config.timeout+' sec');$('redirectval')&&($('redirectval').textContent=d.config.max_redirects);if($('settingtimeout'))$('settingtimeout').value=d.config.timeout;if($('settingredirects'))$('settingredirects').value=d.config.max_redirects;if($('ratelimit'))$('ratelimit').value=d.config.rate_limit;if($('ratewindow'))$('ratewindow').value=d.config.rate_window;$('concurrentval').textContent=d.config.max_concurrent;$('pyver').textContent=d.system.python;$('platform').textContent=d.system.platform;$('guildrows').innerHTML=b.guild_list.length?b.guild_list.map(g=>'<tr><td>'+esc(g.name)+'</td><td>'+esc(g.id)+'</td><td>'+g.members+'</td></tr>').join(''):'<tr><td colspan="3" class="small">No servers available.</td></tr>';$('recentlogs').innerHTML=d.events.slice(0,5).map(logline).join('')||'<div class="small">No events yet.</div>';eventItems=Array.isArray(d.events)?d.events:[];renderLogs()}catch(e){$('topstatus').textContent='Dashboard error';toast(e.message)}}
+async function refresh(){try{const d=await api('/api/status');const b=d.bot;renderDaily(d.stats.daily);renderProviders(d.stats);renderActiveRequests(d.active_requests);const blocked=Array.isArray(d.rate_limited)?d.rate_limited:[];$('blockedrows').innerHTML=blocked.length?blocked.map(x=>'<tr><td>'+esc(x.time)+'</td><td>'+esc(x.user)+'</td><td>'+esc(x.scope)+'</td><td>'+Number(x.retry_after||0)+' sec</td></tr>').join(''):'<tr><td colspan="4" class="small">No blocked requests recorded.</td></tr>';$('lastconnect').textContent=d.connection?.last_connected_at||'Never';$('lasterror').textContent=d.connection?.last_error||'None';const on=b.connected;$('mstatus').textContent=on?'ONLINE':'OFFLINE';$('mguilds').textContent=b.guilds;$('mping').textContent=on?Math.round(b.latency*1000)+' ms':'—';$('mrequests').textContent=d.stats.total;$('botname').textContent=b.name||'No bot connected';$('botdetail').textContent=b.id?'ID '+b.id:'Connect a token to get started';$('botavatar').textContent=(b.name||'B').slice(0,1).toUpperCase();$('uptime').textContent=b.uptime||'—';$('botstate').textContent=on?'Connected':'Disconnected';$('connectstate').textContent=on?'Connected':'Not connected';$('topstatus').textContent=on?'Bot online':'Bot offline';$('topdot').className='dot '+(on?'on':'');$('botdot').className='dot '+(on?'on':'');$('sstatus').textContent=on?'ONLINE':'OFFLINE';$('suptime').textContent=b.uptime||'—';$('sping').textContent=on?Math.round(b.latency*1000)+' ms':'—';$('sguilds').textContent=b.guilds;$('timeoutval')&&($('timeoutval').textContent=d.config.timeout+' sec');$('redirectval')&&($('redirectval').textContent=d.config.max_redirects);if($('settingtimeout'))$('settingtimeout').value=d.config.timeout;if($('settingredirects'))$('settingredirects').value=d.config.max_redirects;if($('ratelimit'))$('ratelimit').value=d.config.rate_limit;if($('ratewindow'))$('ratewindow').value=d.config.rate_window;const policy=d.access_policy||{};if($('allowusers'))$('allowusers').value=(policy.whitelist_users||[]).join('\\n');if($('allowguilds'))$('allowguilds').value=(policy.whitelist_guilds||[]).join('\\n');if($('denyusers'))$('denyusers').value=(policy.blacklist_users||[]).join('\\n');if($('denyguilds'))$('denyguilds').value=(policy.blacklist_guilds||[]).join('\\n');$('concurrentval').textContent=d.config.max_concurrent;$('pyver').textContent=d.system.python;$('platform').textContent=d.system.platform;$('guildrows').innerHTML=b.guild_list.length?b.guild_list.map(g=>'<tr><td>'+esc(g.name)+'</td><td>'+esc(g.id)+'</td><td>'+g.members+'</td></tr>').join(''):'<tr><td colspan="3" class="small">No servers available.</td></tr>';$('recentlogs').innerHTML=d.events.slice(0,5).map(logline).join('')||'<div class="small">No events yet.</div>';eventItems=Array.isArray(d.events)?d.events:[];renderLogs()}catch(e){$('topstatus').textContent='Dashboard error';toast(e.message)}}
 const initial=location.hash.slice(1);if(initial&&$('page-'+initial))showPage(initial);refresh();setInterval(refresh,5000);
 </script></body></html>"""
 
 
 class Dashboard:
-    def __init__(self, bot, store, resolver=None, request_monitor=None, rate_limiter=None):
+    def __init__(self, bot, store, resolver=None, request_monitor=None, rate_limiter=None, access_policy=None):
         self.bot = bot
         self.store = store
         self.resolver = resolver
         self.request_monitor = request_monitor
         self.rate_limiter = rate_limiter
+        self.access_policy = access_policy
         self.host = os.getenv("DASHBOARD_HOST", "127.0.0.1")
         self.port = int(os.getenv("DASHBOARD_PORT", "8080"))
         self.password = os.getenv("DASHBOARD_PASSWORD", "")
@@ -237,6 +241,7 @@ class Dashboard:
             "stats": stats, "events": list(EVENTS),
             "active_requests": self.request_monitor.snapshot() if self.request_monitor else [],
             "rate_limited": self.rate_limiter.blocked_snapshot() if self.rate_limiter else [],
+            "access_policy": self.access_policy.snapshot() if self.access_policy else {},
             "connection": {"last_connected_at": self.last_connected_at, "last_error": self.last_error},
             "config": {
                 "timeout": self.resolver.timeout if self.resolver else float(os.getenv("RESOLVE_TIMEOUT", "12")),
@@ -400,21 +405,42 @@ class Dashboard:
         if not 1 <= rate_limit <= 100 or not 5 <= rate_window <= 3600:
             raise web.HTTPBadRequest(text="Rate limit must be 1–100 and window 5–3600 seconds.")
 
+        current_policy = self.access_policy.snapshot() if self.access_policy else {
+            "whitelist_users": [], "whitelist_guilds": [],
+            "blacklist_users": [], "blacklist_guilds": [],
+        }
+        policy_values = {
+            key: data.get(key, current_policy[key])
+            for key in ("whitelist_users", "whitelist_guilds", "blacklist_users", "blacklist_guilds")
+        }
+        try:
+            if self.access_policy:
+                from access_control import AccessPolicy
+                candidate = AccessPolicy(**policy_values)
+                policy_values = candidate.snapshot()
+        except (TypeError, ValueError) as exc:
+            raise web.HTTPBadRequest(text=str(exc)) from exc
+
+        saved_values = {
+            "timeout": timeout, "max_redirects": max_redirects,
+            "rate_limit": rate_limit, "rate_window": rate_window,
+        }
+        saved_values.update({key: json.dumps(value) for key, value in policy_values.items()})
+        if hasattr(self.store, "set_settings"):
+            await self.store.set_settings(saved_values)
+
         if self.resolver:
             self.resolver.timeout = timeout
             self.resolver.max_redirects = max_redirects
         if self.rate_limiter:
             self.rate_limiter.configure(rate_limit, rate_window)
-        if hasattr(self.store, "set_settings"):
-            await self.store.set_settings({
-                "timeout": timeout, "max_redirects": max_redirects,
-                "rate_limit": rate_limit, "rate_window": rate_window,
-            })
+        if self.access_policy:
+            self.access_policy.configure(**policy_values)
         log.info(
-            "Runtime settings updated: timeout=%s, max_redirects=%s, rate_limit=%s, rate_window=%s",
+            "Runtime settings updated: timeout=%s, max_redirects=%s, rate_limit=%s, rate_window=%s, access rules saved",
             timeout, max_redirects, rate_limit, rate_window,
         )
-        return web.json_response({"ok": True, "message": "Resolver and rate limit settings saved."})
+        return web.json_response({"ok": True, "message": "Resolver, rate limit and access rules saved."})
 
     async def clear_history(self, request):
         await self.store.clear_history()
