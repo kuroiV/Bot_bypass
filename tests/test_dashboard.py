@@ -105,6 +105,9 @@ class DashboardSecurityTests(unittest.TestCase):
     def test_dashboard_exposes_provider_performance_panel(self):
         from dashboard import PAGE
         self.assertIn('id="providerrows"', PAGE)
+        self.assertIn('id="activerequests"', PAGE)
+        self.assertIn('id="activecount"', PAGE)
+        self.assertIn('renderActiveRequests(d.active_requests)', PAGE)
         self.assertIn('id="avgduration"', PAGE)
         self.assertIn('function renderProviders(stats)', PAGE)
         self.assertIn('renderProviders(d.stats)', PAGE)
