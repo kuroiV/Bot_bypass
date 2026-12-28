@@ -14,6 +14,7 @@ class SlidingWindowRateLimiter:
         self.clock = clock or time.monotonic
         self._events = defaultdict(deque)
         self._checks = 0
+        self._blocked = deque(maxlen=100)
 
     def check(self, key) -> tuple[bool, int]:
         """Return (allowed, retry_after_seconds)."""
@@ -34,3 +35,33 @@ class SlidingWindowRateLimiter:
             return False, retry
         bucket.append(now)
         return True, 0
+
+    def configure(self, limit: int, window_seconds: int):
+        """Apply validated runtime limits to subsequent checks."""
+        limit, window_seconds = int(limit), int(window_seconds)
+        if not 1 <= limit <= 100 or not 5 <= window_seconds <= 3600:
+            raise ValueError("Rate limit must be 1–100 and window 5–3600 seconds")
+        self.limit = limit
+        self.window_seconds = window_seconds
+        # Prune events against the new window without granting extra capacity.
+        cutoff = self.clock() - self.window_seconds
+        for key, bucket in list(self._events.items()):
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if not bucket:
+                self._events.pop(key, None)
+
+    def record_block(self, key, retry_after: int):
+        """Keep a bounded, privacy-conscious record of rejected requests."""
+        scope, user_id = key if isinstance(key, tuple) and len(key) == 2 else ("unknown", str(key))
+        raw = str(user_id)
+        masked = ("•••" + raw[-4:]) if len(raw) > 4 else "•••"
+        self._blocked.appendleft({
+            "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()),
+            "scope": "DM" if scope == "dm" else "Server " + str(scope)[-4:],
+            "user": masked,
+            "retry_after": max(1, int(retry_after)),
+        })
+
+    def blocked_snapshot(self):
+        return list(self._blocked)
