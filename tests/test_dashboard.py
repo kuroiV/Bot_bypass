@@ -50,6 +50,46 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+
+    def test_authentication_rejects_cross_origin_post(self):
+        key = Fernet.generate_key()
+        dashboard = self.make_dashboard("a-long-test-password", key)
+
+        async def scenario():
+            credential = base64.b64encode(b"admin:a-long-test-password").decode()
+            request = make_mocked_request(
+                "POST", "/api/connect",
+                headers={
+                    "Authorization": "Basic " + credential,
+                    "Origin": "https://attacker.example",
+                },
+            )
+
+            async def handler(_request):
+                self.fail("Handler must not run for a cross-origin request")
+
+            response = await dashboard.auth_middleware(request, handler)
+            self.assertEqual(response.status, 403)
+
+    def test_authentication_adds_security_headers(self):
+        key = Fernet.generate_key()
+        dashboard = self.make_dashboard("a-long-test-password", key)
+
+        async def scenario():
+            credential = base64.b64encode(b"admin:a-long-test-password").decode()
+            request = make_mocked_request(
+                "GET", "/", headers={"Authorization": "Basic " + credential}
+            )
+
+            async def handler(_request):
+                from aiohttp import web
+                return web.Response(text="ok")
+
+            response = await dashboard.auth_middleware(request, handler)
+            self.assertEqual(response.headers["X-Frame-Options"], "DENY")
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+
     def test_authentication_rejects_wrong_password(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
