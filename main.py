@@ -108,6 +108,7 @@ async def bypass(interaction: discord.Interaction, link: str):
     scope = str(interaction.guild_id) if interaction.guild_id is not None else "dm"
     allowed, retry_after = bypass_limiter.check((scope, str(interaction.user.id)))
     if not allowed:
+        bypass_limiter.record_block((scope, str(interaction.user.id)), retry_after)
         await interaction.response.send_message(
             f"Rate limit reached. Try again in about {retry_after} seconds.",
             ephemeral=True,
@@ -229,7 +230,17 @@ async def stats(interaction: discord.Interaction):
 async def run_services():
     from dashboard import Dashboard
     await store.initialize()
-    dashboard = Dashboard(bot, store, resolver, request_monitor)
+    saved = await store.get_settings()
+    try:
+        bypass_limiter.configure(
+            int(saved.get("rate_limit", BYPASS_RATE_LIMIT)),
+            int(saved.get("rate_window", BYPASS_RATE_WINDOW)),
+        )
+        resolver.timeout = float(saved.get("timeout", TIMEOUT))
+        resolver.max_redirects = int(saved.get("max_redirects", MAX_REDIRECTS))
+    except (TypeError, ValueError):
+        log.warning("Invalid persisted runtime settings; using environment defaults")
+    dashboard = Dashboard(bot, store, resolver, request_monitor, bypass_limiter)
     await dashboard.run()
 
 
