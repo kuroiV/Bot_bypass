@@ -39,6 +39,19 @@ This build manages **one bot instance**. Multi-bot management, editable provider
 
 Open `http://127.0.0.1:8080` in the browser on the same device. To access it remotely, use a trusted HTTPS reverse proxy and set `DASHBOARD_HOST=0.0.0.0`. Do not expose the dashboard directly to the public internet.
 
+## Deployment configuration
+
+Startup validates environment-driven limits and exits with a clear error if values are outside the supported range:
+
+- `RESOLVE_TIMEOUT`: 2–45 seconds (finite number).
+- `MAX_REDIRECTS`: 1–20.
+- `MAX_RETRIES`: 0–5.
+- `MAX_CONCURRENT_RESOLVES`: 1–32.
+- `BYPASS_RATE_LIMIT`: 1–100 requests.
+- `BYPASS_RATE_WINDOW`: 5–3,600 seconds.
+
+Keep the dashboard bound to `127.0.0.1` unless it is behind a trusted HTTPS reverse proxy. The application itself does not terminate TLS.
+
 ## Discord invite
 
 Invite the application with the `bot` and `applications.commands` scopes. Grant only the permissions it needs. Slash commands: `/bypass`, `/history`, `/providers`, and `/stats`.
