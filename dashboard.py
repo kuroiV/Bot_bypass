@@ -6,6 +6,7 @@ import base64
 import hmac
 import json
 import logging
+import math
 import os
 import platform
 import time
@@ -507,7 +508,8 @@ class Dashboard:
             data = await request.json()
         except (ValueError, TypeError):
             raise web.HTTPBadRequest(text="Backup must be valid JSON.")
-        if not isinstance(data, dict) or data.get("format") != "bot-bypass-config" or data.get("version") != 1:
+        if (not isinstance(data, dict) or data.get("format") != "bot-bypass-config"
+                or type(data.get("version")) is not int or data.get("version") != 1):
             raise web.HTTPBadRequest(text="Unsupported configuration backup format or version.")
         settings = data.get("settings")
         if not isinstance(settings, dict):
@@ -518,6 +520,15 @@ class Dashboard:
         }
         if set(settings) - allowed:
             raise web.HTTPBadRequest(text="Backup contains unsupported settings.")
+        integer_fields = ("max_redirects", "rate_limit", "rate_window")
+        for key in integer_fields:
+            if key in settings and type(settings[key]) is not int:
+                raise web.HTTPBadRequest(text=f"Backup field {key} must be an integer.")
+        if "timeout" in settings:
+            timeout_value = settings["timeout"]
+            if (isinstance(timeout_value, bool) or not isinstance(timeout_value, (int, float))
+                    or not math.isfinite(timeout_value)):
+                raise web.HTTPBadRequest(text="Backup field timeout must be a finite number.")
         class ImportRequest:
             def __init__(self, payload, actor):
                 self.payload = payload
