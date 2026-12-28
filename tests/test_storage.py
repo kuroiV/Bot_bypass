@@ -74,6 +74,46 @@ class StoreDashboardTests(unittest.TestCase):
 
             asyncio.run(scenario())
 
+    def test_online_backup_contains_committed_data_and_is_valid(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = Store(str(root / "live.sqlite3"))
+            backup_path = root / "backups" / "snapshot.sqlite3"
+
+            async def scenario():
+                await source.initialize()
+                await source.add_resolution(
+                    user_id=42, guild_id=None,
+                    original_url="https://short.example/x",
+                    destination_url="https://example.com/final",
+                    provider="BackupTest", status="RESOLVED",
+                    redirect_count=2, duration_ms=35,
+                )
+                await source.backup(str(backup_path))
+                restored = Store(str(backup_path))
+                await restored.initialize()
+                rows = await restored.recent_history()
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]["provider"], "BackupTest")
+                self.assertEqual(rows[0]["destination_url"], "https://example.com/final")
+                self.assertEqual((await restored.stats())["total"], 1)
+
+            asyncio.run(scenario())
+            self.assertTrue(backup_path.is_file())
+            self.assertFalse((backup_path.with_name(backup_path.name + ".tmp")).exists())
+
+    def test_online_backup_rejects_live_database_as_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "live.sqlite3")
+            store = Store(path)
+
+            async def scenario():
+                await store.initialize()
+                with self.assertRaises(ValueError):
+                    await store.backup(path)
+
+            asyncio.run(scenario())
+
     def test_runtime_settings_persist_across_store_instances(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "settings.sqlite3")
