@@ -55,6 +55,12 @@ class Store:
                 INSERT OR IGNORE INTO counters(name, value)
                 VALUES ('total_resolutions', 0)
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    name TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                )
+            """)
 
     async def add_resolution(self, user_id, guild_id, original_url,
                              destination_url, provider, status, redirect_count,
@@ -180,3 +186,25 @@ class Store:
             db.execute("DELETE FROM resolutions")
             db.execute("UPDATE counters SET value = 0 WHERE name = 'total_resolutions'")
 
+
+    async def get_settings(self):
+        async with self._lock:
+            return await asyncio.to_thread(self._get_settings_sync)
+
+    def _get_settings_sync(self):
+        with self._connect() as db:
+            rows = db.execute("SELECT name, value FROM app_settings").fetchall()
+            return {row["name"]: row["value"] for row in rows}
+
+    async def set_settings(self, values):
+        clean = {str(k): str(v) for k, v in values.items()}
+        async with self._lock:
+            await asyncio.to_thread(self._set_settings_sync, clean)
+
+    def _set_settings_sync(self, values):
+        with self._connect() as db:
+            db.executemany(
+                "INSERT INTO app_settings(name, value) VALUES (?, ?) "
+                "ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+                list(values.items()),
+            )
