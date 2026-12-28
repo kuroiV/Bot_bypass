@@ -1,0 +1,34 @@
+import unittest
+
+from rate_limit import SlidingWindowRateLimiter
+
+
+class SlidingWindowRateLimiterTests(unittest.TestCase):
+    def test_allows_up_to_limit_then_blocks(self):
+        now = [100.0]
+        limiter = SlidingWindowRateLimiter(limit=2, window_seconds=10, clock=lambda: now[0])
+        self.assertEqual(limiter.check(("guild", "user")), (True, 0))
+        self.assertEqual(limiter.check(("guild", "user")), (True, 0))
+        allowed, retry = limiter.check(("guild", "user"))
+        self.assertFalse(allowed)
+        self.assertEqual(retry, 10)
+
+    def test_window_expiry_restores_capacity(self):
+        now = [100.0]
+        limiter = SlidingWindowRateLimiter(limit=1, window_seconds=10, clock=lambda: now[0])
+        self.assertTrue(limiter.check("user")[0])
+        now[0] = 111.0
+        self.assertTrue(limiter.check("user")[0])
+
+    def test_scopes_are_independent(self):
+        limiter = SlidingWindowRateLimiter(limit=1, window_seconds=60, clock=lambda: 100.0)
+        self.assertTrue(limiter.check(("guild-a", "user"))[0])
+        self.assertTrue(limiter.check(("guild-b", "user"))[0])
+
+    def test_invalid_configuration(self):
+        with self.assertRaises(ValueError):
+            SlidingWindowRateLimiter(limit=0)
+
+
+if __name__ == "__main__":
+    unittest.main()
