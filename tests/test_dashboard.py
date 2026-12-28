@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import os
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -46,6 +47,28 @@ class DashboardSecurityTests(unittest.TestCase):
             self.assertTrue(dashboard.store.cleared)
 
         asyncio.run(scenario())
+
+    def test_forget_saved_token_deletes_encrypted_file(self):
+        key = Fernet.generate_key()
+        dashboard = self.make_dashboard("a-long-test-password", key)
+
+        async def scenario():
+            with tempfile.TemporaryDirectory() as directory:
+                from aiohttp.test_utils import make_mocked_request
+                dashboard.token_path = __import__("pathlib").Path(directory) / "discord-token.enc"
+                dashboard.token_path.write_bytes(b"encrypted-token")
+                request = make_mocked_request("POST", "/api/token/forget")
+                response = await dashboard.forget_saved_token(request)
+                self.assertEqual(response.status, 200)
+                self.assertFalse(dashboard.token_path.exists())
+
+        asyncio.run(scenario())
+
+    def test_dashboard_exposes_forget_token_control(self):
+        from dashboard import PAGE
+        self.assertIn('forgetSavedToken()', PAGE)
+        self.assertIn('Forget Saved Token', PAGE)
+        self.assertIn('/api/token/forget', PAGE)
 
     def test_history_page_includes_search_and_safe_csv_export(self):
         from dashboard import PAGE
