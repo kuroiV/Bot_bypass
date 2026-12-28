@@ -18,6 +18,7 @@ from storage import Store
 from rate_limit import SlidingWindowRateLimiter
 from request_monitor import RequestMonitor
 from access_control import AccessPolicy
+from runtime_config import validate_runtime_config
 
 load_dotenv()
 logging.basicConfig(
@@ -34,8 +35,17 @@ MAX_CONCURRENT = int(os.getenv("MAX_CONCURRENT_RESOLVES", "4"))
 BYPASS_RATE_LIMIT = int(os.getenv("BYPASS_RATE_LIMIT", "5"))
 BYPASS_RATE_WINDOW = int(os.getenv("BYPASS_RATE_WINDOW", "60"))
 
-if MAX_CONCURRENT < 1:
-    raise SystemExit("MAX_CONCURRENT_RESOLVES must be at least 1.")
+try:
+    validate_runtime_config(
+        timeout=TIMEOUT,
+        max_redirects=MAX_REDIRECTS,
+        max_retries=MAX_RETRIES,
+        max_concurrent=MAX_CONCURRENT,
+        rate_limit=BYPASS_RATE_LIMIT,
+        rate_window=BYPASS_RATE_WINDOW,
+    )
+except ValueError as exc:
+    raise SystemExit(f"Invalid runtime configuration: {exc}") from exc
 
 resolver = LinkResolver(timeout=TIMEOUT, max_redirects=MAX_REDIRECTS, max_retries=MAX_RETRIES)
 store = Store(DATABASE_PATH)
