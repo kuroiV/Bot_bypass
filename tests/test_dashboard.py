@@ -106,8 +106,28 @@ class DashboardSecurityTests(unittest.TestCase):
     def test_dashboard_exposes_admin_audit_log(self):
         from dashboard import PAGE
         self.assertIn('id="auditrows"', PAGE)
+        self.assertIn('id="auditsearch"', PAGE)
+        self.assertIn('id="auditfilter"', PAGE)
         self.assertIn("async function loadAudit()", PAGE)
+        self.assertIn("function exportAudit()", PAGE)
         self.assertIn("/api/audit", PAGE)
+
+    def test_shutdown_audit_supports_system_actor_without_request(self):
+        class StoreWithAudit:
+            def __init__(self):
+                self.events = []
+            async def add_audit_event(self, *args):
+                self.events.append(args)
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+        dashboard.store = StoreWithAudit()
+
+        async def scenario():
+            await dashboard._audit(None, "BOT_SHUTDOWN", "discord-bot", "Process shutdown.")
+            self.assertEqual(dashboard.store.events[0][0], "system")
+            self.assertEqual(dashboard.store.events[0][1], "BOT_SHUTDOWN")
+
+        asyncio.run(scenario())
 
     def test_dashboard_records_unexpected_bot_task_exit(self):
         key = Fernet.generate_key()
