@@ -148,13 +148,26 @@ def inspect_html(body: bytes, base_url: str) -> tuple[str | None, str | None]:
 class LinkResolver:
     """Resolve public HTTP redirects with bounded work and strict URL checks."""
 
+    RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
+
     def __init__(self, timeout: float = 12, max_redirects: int = 10,
-                 max_body_bytes: int = 512 * 1024):
-        if timeout <= 0 or max_redirects < 0 or max_body_bytes < 1024:
+                 max_body_bytes: int = 512 * 1024, max_retries: int = 2):
+        if (timeout <= 0 or max_redirects < 0 or max_body_bytes < 1024
+                or max_retries < 0 or max_retries > 5):
             raise ValueError("Invalid resolver limits")
         self.timeout = timeout
         self.max_redirects = max_redirects
         self.max_body_bytes = max_body_bytes
+        self.max_retries = max_retries
+
+    @staticmethod
+    def _retry_delay(response: aiohttp.ClientResponse, attempt: int) -> float:
+        """Honor a small numeric Retry-After value; otherwise use capped backoff."""
+        value = response.headers.get("Retry-After", "").strip()
+        try:
+            return min(2.0, max(0.0, float(value)))
+        except (TypeError, ValueError):
+            return min(1.5, 0.25 * (2 ** attempt))
 
     async def _read_limited(self, response: aiohttp.ClientResponse) -> bytes:
         chunks = []
@@ -175,7 +188,7 @@ class LinkResolver:
             resolver=PublicOnlyResolver(), use_dns_cache=False, limit=4
         )
         headers = {
-            "User-Agent": "Cancer666-LinkResolver/1.0",
+            "User-Agent": "Cancer666-LinkResolver/2.0",
             "Accept": "text/html,application/xhtml+xml,*/*",
         }
         final_status = "RESOLVED"
@@ -189,28 +202,47 @@ class LinkResolver:
                     raise ResolverError("Redirect loop detected")
                 chain.append(current)
                 try:
-                    async with session.get(current, allow_redirects=False, ssl=True) as response:
-                        if response.status in {301, 302, 303, 307, 308}:
-                            location = response.headers.get("Location")
-                            if not location:
-                                final_status = "REDIRECT_WITHOUT_LOCATION"
+                    for attempt in range(self.max_retries + 1):
+                        retry_delay = None
+                        async with session.get(
+                            current, allow_redirects=False, ssl=True
+                        ) as response:
+                            if (response.status in self.RETRYABLE_STATUSES
+                                    and attempt < self.max_retries):
+                                retry_delay = self._retry_delay(response, attempt)
+                            elif response.status in {301, 302, 303, 307, 308}:
+                                location = response.headers.get("Location")
+                                if not location:
+                                    final_status = "REDIRECT_WITHOUT_LOCATION"
+                                    break
+                                current = urljoin(current, location)
                                 break
-                            current = urljoin(current, location)
-                            continue
-
-                        content_type = response.headers.get("Content-Type", "").lower()
-                        if "text/html" in content_type:
-                            body = await self._read_limited(response)
-                            next_url, gate = inspect_html(body, current)
-                            if gate:
-                                final_status = gate
+                            else:
+                                content_type = response.headers.get("Content-Type", "").lower()
+                                if "text/html" in content_type:
+                                    body = await self._read_limited(response)
+                                    next_url, gate = inspect_html(body, current)
+                                    if gate:
+                                        final_status = gate
+                                        break
+                                    if next_url:
+                                        current = next_url
+                                        break
+                                if response.status >= 400:
+                                    final_status = "HTTP_" + str(response.status)
                                 break
-                            if next_url:
-                                current = next_url
-                                continue
-                        if response.status >= 400:
-                            final_status = "HTTP_" + str(response.status)
+                        if retry_delay is not None:
+                            await asyncio.sleep(retry_delay)
+                    else:
+                        final_status = "RETRY_LIMIT_REACHED"
                         break
+
+                    if final_status != "RESOLVED":
+                        break
+                    # A changed URL means the response was a redirect or static HTML redirect.
+                    if current != chain[-1]:
+                        continue
+                    break
                 except asyncio.TimeoutError as exc:
                     raise ResolverError("Request timed out") from exc
                 except aiohttp.ClientError as exc:
