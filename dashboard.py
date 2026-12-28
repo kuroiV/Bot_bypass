@@ -361,9 +361,11 @@ class Dashboard:
             self.last_error = "Discord bot task was cancelled."
             return
         if error:
+            self.started_at = None
             self.last_error = f"{type(error).__name__}: {str(error)[:180]}"
             log.error("Discord bot task ended with %s", type(error).__name__)
         elif not self.bot_was_closed:
+            self.started_at = None
             self.last_error = "Discord bot task exited unexpectedly."
             log.warning(self.last_error)
 
@@ -431,6 +433,12 @@ class Dashboard:
             log.info("Disconnect requested while no bot was running")
         else:
             self.started_at = None
+            if not self.bot.is_closed():
+                self.bot_was_closed = True
+                try:
+                    await self.bot.close()
+                except Exception:
+                    log.exception("Could not close Discord client after bot task exit")
 
     async def forget_saved_token(self, request):
         async with self.connect_lock:
