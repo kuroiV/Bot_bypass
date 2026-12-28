@@ -37,7 +37,7 @@ This build manages **one bot instance**. Multi-bot management, editable provider
 
 ## Android / Termux
 
-Open `http://127.0.0.1:8080` in the browser on the same device. To access it remotely, use a trusted HTTPS reverse proxy and set `DASHBOARD_HOST=0.0.0.0`. Do not expose the dashboard directly to the public internet.
+Open `http://127.0.0.1:8080` in the browser on the same device. To access it remotely, use a trusted HTTPS reverse proxy, set `DASHBOARD_HOST=0.0.0.0`, and explicitly set `DASHBOARD_ALLOW_REMOTE=true`. Remote binding is refused by default; the application itself does not terminate TLS. Do not expose the dashboard directly to the public internet.
 
 ## Deployment configuration
 
@@ -50,7 +50,7 @@ Startup validates environment-driven limits and exits with a clear error if valu
 - `BYPASS_RATE_LIMIT`: 1–100 requests.
 - `BYPASS_RATE_WINDOW`: 5–3,600 seconds.
 
-Keep the dashboard bound to `127.0.0.1` unless it is behind a trusted HTTPS reverse proxy. The application itself does not terminate TLS.
+Keep the dashboard bound to `127.0.0.1` unless it is behind a trusted HTTPS reverse proxy. Non-loopback binding requires the explicit `DASHBOARD_ALLOW_REMOTE=true` opt-in. `DASHBOARD_PORT` must be from 1 to 65535. The application itself does not terminate TLS.
 
 ## Discord invite
 
