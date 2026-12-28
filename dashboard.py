@@ -1,196 +1,274 @@
-"""Authenticated web dashboard for connecting and monitoring the Discord bot."""
+"""Authenticated dashboard for securely connecting and monitoring one Discord bot."""
 from __future__ import annotations
 
 import asyncio
 import base64
 import hmac
-import json
 import logging
 import os
+import platform
 import time
+from collections import deque
 from pathlib import Path
 
+import discord
 from aiohttp import web
 from cryptography.fernet import Fernet, InvalidToken
 
 log = logging.getLogger("cancer666.dashboard")
-TOKEN_FILE = Path(os.getenv("BOT_TOKEN_FILE", "data/discord-token.enc"))
-ADMIN_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")
-ENCRYPTION_KEY = os.getenv("TOKEN_ENCRYPTION_KEY", "")
-HOST = os.getenv("DASHBOARD_HOST", "127.0.0.1")
-PORT = int(os.getenv("DASHBOARD_PORT", "8080"))
+EVENTS = deque(maxlen=150)
+
+
+class DashboardLogHandler(logging.Handler):
+    def emit(self, record):
+        EVENTS.appendleft({
+            "time": time.strftime("%H:%M:%S", time.localtime(record.created)),
+            "level": record.levelname,
+            "message": self.format(record)[:300],
+        })
+
+
+if not any(isinstance(handler, DashboardLogHandler) for handler in logging.getLogger().handlers):
+    logging.getLogger().addHandler(DashboardLogHandler())
+
 
 PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CANCER666 • Control Center</title><style>
-:root{color-scheme:dark;--bg:#090a0d;--panel:#111319;--line:#252832;--muted:#858b99;--red:#f04452;--green:#38d996}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% -20%,#30151b 0,transparent 42%),var(--bg);color:#f4f5f7;font:14px Inter,system-ui,sans-serif}
-.layout{display:grid;grid-template-columns:220px 1fr;min-height:100vh}.side{border-right:1px solid var(--line);padding:25px 17px;background:#0b0c10}.brand{font-weight:850;letter-spacing:1.8px;font-size:17px}.brand b{color:var(--red)}.tag{color:var(--muted);font-size:10px;letter-spacing:2px;margin:5px 0 36px}.nav{padding:11px 12px;border-radius:8px;color:#b8bdc8;margin:5px 0}.nav.active{background:#251317;color:#ff727d;border:1px solid #4b222a}.side small{display:block;color:#626875;margin-top:40px;line-height:1.7}
-main{padding:28px clamp(16px,4vw,48px);max-width:1500px;width:100%;margin:auto}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:26px}.eyebrow{color:var(--red);font-size:10px;letter-spacing:2px;font-weight:800}h1{font-size:25px;margin:5px 0}p{color:var(--muted);margin:5px 0}.pill{border:1px solid var(--line);border-radius:99px;padding:8px 12px;color:var(--muted);font-size:12px}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#687080;margin-right:7px}.dot.on{background:var(--green);box-shadow:0 0 12px #38d996}
-.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}.card{background:linear-gradient(145deg,#151820,#101217);border:1px solid var(--line);border-radius:12px;padding:19px;min-width:0}.status{grid-column:span 8}.connect{grid-column:span 4}.metric{grid-column:span 3}.events{grid-column:span 8}.config{grid-column:span 4}.cardhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}.card h2{font-size:13px;margin:0;letter-spacing:.3px}.muted{color:var(--muted)}.big{font-size:27px;font-weight:750;margin:8px 0}.sub{font-size:11px;color:var(--muted)}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}
-button{border:1px solid #353a45;background:#20232c;color:#f4f5f7;border-radius:7px;padding:10px 13px;font-weight:700;cursor:pointer}button.primary{background:var(--red);border-color:var(--red);color:white}button:disabled{opacity:.4;cursor:not-allowed}
-input{width:100%;background:#090b10;border:1px solid #303541;color:white;border-radius:7px;padding:11px;margin:9px 0 12px;outline:none}input:focus{border-color:var(--red)}label{font-size:11px;color:#aab0bc}.hint{font-size:10px;line-height:1.6}.eventlist{height:245px;overflow:auto;font:11px ui-monospace,monospace}.event{padding:10px 0;border-bottom:1px solid #222630;display:flex;gap:12px}.time{color:#656c79;white-space:nowrap}.ok{color:var(--green)}.bad{color:#ff6874}.warning{color:#eab96a}.hidden{display:none}
-@media(max-width:850px){.layout{grid-template-columns:1fr}.side{display:none}.status,.connect,.events,.config{grid-column:span 12}.metric{grid-column:span 6}main{padding:20px 14px}.top{align-items:flex-start;flex-direction:column}}
-</style></head><body><div class="layout"><aside class="side"><div class="brand">CANCER<b>666</b></div><div class="tag">CONTROL CENTER / 01</div><div class="nav active">◈ &nbsp; Overview</div><div class="nav">⌁ &nbsp; Bot connection</div><div class="nav">▤ &nbsp; Activity logs</div><div class="nav">⚙ &nbsp; Settings</div><small>UNIVERSAL LINK RESOLVER<br>PRIVATE INSTANCE • LOCAL CONTROL</small></aside>
-<main><div class="top"><div><div class="eyebrow">SYSTEM OVERVIEW</div><h1>Bot Control Center</h1><p>Manage your Discord connection and monitor resolver activity.</p></div><div class="pill"><i class="dot" id="dot"></i><span id="state">Checking connection…</span></div></div>
-<div class="grid">
-<section class="card status"><div class="cardhead"><h2>DISCORD GATEWAY</h2><span class="sub" id="identity">NOT CONNECTED</span></div><div class="big" id="botname">Bot is offline</div><p id="detail">Connect your Discord bot to start receiving slash commands.</p><div class="actions"><button class="primary" id="start" onclick="action('start')">Start bot</button><button id="restart" onclick="action('restart')">Restart</button><button id="stop" onclick="action('stop')">Stop bot</button></div></section>
-<section class="card connect"><div class="cardhead"><h2>CONNECT DISCORD BOT</h2><span class="sub">TOKEN SETUP</span></div><label for="token">DISCORD BOT TOKEN</label><input id="token" type="password" placeholder="Paste bot token here" autocomplete="new-password"><button class="primary" style="width:100%" onclick="connectBot()">Save &amp; connect</button><p class="hint">Token is encrypted on the server and never sent back to this page. Keep it private. Use a bot token from Discord Developer Portal.</p><div id="connectmsg" class="sub"></div></section>
-<div class="card metric"><div class="sub">TOTAL REQUESTS</div><div class="big" id="total">—</div><div class="sub">All-time resolver usage</div></div>
-<div class="card metric"><div class="sub">GUILD COUNT</div><div class="big" id="guilds">—</div><div class="sub">Servers connected</div></div>
-<div class="card metric"><div class="sub">LATENCY</div><div class="big" id="latency">—</div><div class="sub">Discord gateway ping</div></div>
-<div class="card metric"><div class="sub">UPTIME</div><div class="big" id="uptime">—</div><div class="sub">Current bot session</div></div>
-<section class="card events"><div class="cardhead"><h2>LIVE EVENT STREAM</h2><span class="sub">AUTO REFRESH • 3 SEC</span></div><div class="eventlist" id="events"><div class="muted">Waiting for dashboard events…</div></div></section>
-<section class="card config"><div class="cardhead"><h2>RUNTIME INFO</h2></div><p class="sub">APPLICATION</p><div style="margin:8px 0 18px">CANCER666 Link Resolver</div><p class="sub">COMMANDS</p><div style="margin:8px 0 18px">/bypass · /history · /providers · /stats</div><p class="sub">SECURITY</p><div class="ok" style="margin:8px 0">● Encrypted token storage</div><p class="hint">Dashboard uses HTTP Basic authentication. For remote access, put it behind HTTPS and a trusted reverse proxy.</p></section>
-</div></main></div>
+<title>Bot Bypass • Control Center</title>
+<style>
+:root{color-scheme:dark;--bg:#090a0d;--panel:#11141b;--panel2:#181c25;--line:#282e3a;--muted:#8992a3;--text:#f3f5f8;--red:#f04452;--green:#39d99a;--amber:#f1b64c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px Inter,system-ui,-apple-system,Segoe UI,sans-serif}
+.shell{display:grid;grid-template-columns:224px minmax(0,1fr);min-height:100vh}.side{position:sticky;top:0;height:100vh;padding:20px 13px;background:#0d0f14;border-right:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;padding:3px 8px 22px;font-weight:850;letter-spacing:.08em}.mark{width:34px;height:34px;border-radius:10px;background:linear-gradient(145deg,#ff5965,#a71929);display:grid;place-items:center}
+.navlabel{padding:15px 10px 7px;color:#626c80;font-size:10px;font-weight:800;letter-spacing:.14em}.nav{display:flex;gap:11px;align-items:center;padding:10px 11px;margin:3px 0;border-radius:8px;color:#aeb6c5;text-decoration:none}.nav.active,.nav:hover{background:#25171c;color:#fff}.nav.active{box-shadow:inset 2px 0 var(--red)}
+main{min-width:0;padding:24px clamp(14px,3vw,38px)}.top{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:24px}.eyebrow{color:var(--red);font-size:10px;font-weight:850;letter-spacing:.16em}.h1{font-size:25px;font-weight:800;margin:5px 0}.small{color:var(--muted);font-size:12px}.pill{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:#151922;border-radius:99px;padding:7px 11px;color:#c2cad7;font-size:12px}.dot{width:7px;height:7px;border-radius:50%;background:#687184}.dot.on{background:var(--green);box-shadow:0 0 10px #39d99a88}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}.metric{font-size:25px;font-weight:800;margin:11px 0 4px}.section{margin-top:14px}.sectionhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.sectionhead h2,.card h2{font-size:14px;margin:0}.split{display:grid;grid-template-columns:1.15fr .85fr;gap:12px}.botrow{display:flex;align-items:center;gap:13px}.avatar{width:48px;height:48px;border-radius:14px;background:#252b37;display:grid;place-items:center;font-weight:800;font-size:20px}.botname{font-weight:800;font-size:16px}.field{display:flex;flex-direction:column;gap:7px;margin:14px 0}.field label{font-size:11px;color:#bac2d0;font-weight:750;letter-spacing:.05em}.field input{width:100%;border:1px solid #333b49;background:#090c12;color:white;padding:12px;border-radius:8px;outline:none}.field input:focus{border-color:var(--red)}
+button{cursor:pointer;border:1px solid #343b49;background:#202632;color:var(--text);padding:9px 12px;border-radius:8px;font-weight:700}button:hover{filter:brightness(1.12)}button.primary{background:var(--red);border-color:var(--red);color:white}button.good{background:#123b2d;border-color:#1d684b;color:#9af0c3}button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:8px;flex-wrap:wrap}.notice{padding:11px 12px;border-radius:8px;background:#1a202b;color:#b9c3d2;font-size:12px;line-height:1.55}.page{display:none}.page.show{display:block}.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:12px}th,td{text-align:left;padding:10px 9px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:#7e899c;font-weight:750}.log{font:12px ui-monospace,monospace;color:#b5bfce;padding:8px 0;border-bottom:1px solid #242a34;overflow-wrap:anywhere}.tag{border-radius:6px;padding:3px 6px;font-size:10px;background:#222936;color:#c3ccda}.hidden{display:none!important}.toast{position:fixed;right:16px;bottom:16px;background:#202938;border:1px solid #3a465a;padding:12px 15px;border-radius:9px;max-width:90vw;z-index:10}
+@media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.split{grid-template-columns:1fr}}
+@media(max-width:650px){.shell{grid-template-columns:1fr}.side{position:relative;height:auto;padding:10px;border-right:0;border-bottom:1px solid var(--line)}.brand{padding:0 5px 9px}.navs{display:flex;gap:3px;overflow:auto}.nav{white-space:nowrap;padding:9px}.nav span{display:none}.navlabel{display:none}main{padding:16px 12px}.top{align-items:flex-start;flex-direction:column}.card{padding:13px}.metric{font-size:22px}}
+</style></head><body><div class="shell">
+<aside class="side"><div class="brand"><div class="mark">B</div><div>BOT BYPASS<div class="small">CONTROL CENTER</div></div></div>
+<div class="navlabel">WORKSPACE</div><div class="navs">
+<a class="nav active" href="#overview" data-page="overview">◫ <span>Overview</span></a>
+<a class="nav" href="#connect" data-page="connect">⌁ <span>Connect Bot</span></a>
+<a class="nav" href="#monitor" data-page="monitor">◉ <span>Monitoring</span></a>
+<a class="nav" href="#settings" data-page="settings">⚙ <span>Bypass Settings</span></a>
+<a class="nav" href="#commands" data-page="commands">⌘ <span>Commands</span></a>
+<a class="nav" href="#servers" data-page="servers">▦ <span>Servers</span></a>
+<a class="nav" href="#history" data-page="history">◷ <span>History & Logs</span></a>
+<a class="nav" href="#security" data-page="security">⬡ <span>Security</span></a>
+<a class="nav" href="#system" data-page="system">▤ <span>System</span></a></div>
+<div class="navlabel">INSTANCE</div><div class="notice">Single bot instance<br><span class="small">Multi-bot management is not enabled yet.</span></div></aside>
+<main><header class="top"><div><div class="eyebrow">DISCORD AUTOMATION / CONTROL</div><div class="h1" id="pagetitle">Overview</div><div class="small">Manage your resolver bot from one place.</div></div><div class="actions"><span class="pill"><i class="dot" id="topdot"></i><span id="topstatus">Checking status…</span></span><button onclick="refresh()">↻ Refresh</button></div></header>
+
+<section class="page show" id="page-overview"><div class="grid">
+<div class="card"><div class="small">BOT STATUS</div><div class="metric" id="mstatus">—</div><div class="small">Discord gateway</div></div>
+<div class="card"><div class="small">SERVERS</div><div class="metric" id="mguilds">0</div><div class="small">Guilds connected</div></div>
+<div class="card"><div class="small">LATENCY</div><div class="metric" id="mping">—</div><div class="small">Gateway heartbeat</div></div>
+<div class="card"><div class="small">TOTAL REQUESTS</div><div class="metric" id="mrequests">0</div><div class="small">Resolver requests</div></div></div>
+<div class="split section"><div class="card"><div class="sectionhead"><h2>Discord connection</h2><button onclick="showPage('connect')">Manage</button></div><div class="botrow"><div class="avatar" id="botavatar">B</div><div><div class="botname" id="botname">No bot connected</div><div class="small" id="botdetail">Connect a token to get started</div></div></div><div class="row section"><span class="small">Uptime</span><b id="uptime">—</b></div><div class="row section"><span class="small">Connection</span><span class="pill"><i class="dot" id="botdot"></i><span id="botstate">Disconnected</span></span></div></div>
+<div class="card"><div class="sectionhead"><h2>Quick actions</h2></div><div class="actions"><button class="primary" onclick="showPage('connect')">Connect bot</button><button onclick="disconnectBot()">Disconnect</button><button onclick="refresh()">Refresh status</button></div><p class="small">Connect or disconnect the bot without editing source code.</p></div></div>
+<div class="card section"><div class="sectionhead"><h2>Recent system events</h2><button onclick="showPage('monitor')">View all</button></div><div id="recentlogs"><div class="small">No events yet.</div></div></div></section>
+
+<section class="page" id="page-connect"><div class="card"><div class="eyebrow">DISCORD AUTHENTICATION</div><h2 style="margin-top:6px">Connect your Discord bot</h2><p class="small">Paste the Bot Token from Discord Developer Portal. The server encrypts it before saving. The token is never returned to this page.</p>
+<div class="field"><label for="token">DISCORD BOT TOKEN</label><input id="token" type="password" autocomplete="new-password" placeholder="Paste Discord bot token here"></div>
+<div class="actions"><button class="primary" id="connectbtn" onclick="connectBot()">Save & Connect Bot</button><button onclick="disconnectBot()">Disconnect</button></div>
+<div class="notice section">Use a Discord Bot Token, not your personal account token. Keep this dashboard private. For remote access, use HTTPS behind a trusted reverse proxy.</div><div class="row section"><span class="small">Current connection</span><b id="connectstate">Not connected</b></div></div></section>
+
+<section class="page" id="page-monitor"><div class="grid"><div class="card"><div class="small">STATUS</div><div class="metric" id="sstatus">—</div></div><div class="card"><div class="small">UPTIME</div><div class="metric" id="suptime">—</div></div><div class="card"><div class="small">LATENCY</div><div class="metric" id="sping">—</div></div><div class="card"><div class="small">GUILDS</div><div class="metric" id="sguilds">0</div></div></div><div class="card section"><div class="sectionhead"><h2>Live event stream</h2><button onclick="refresh()">Refresh logs</button></div><div id="alllogs"><div class="small">Waiting for events…</div></div></div></section>
+
+<section class="page" id="page-settings"><div class="card"><h2>Resolver configuration</h2><p class="small">Read-only runtime settings. Edit .env and restart the Python process to change these values.</p><div class="row section"><span>Request timeout</span><b id="timeoutval">—</b></div><div class="row section"><span>Maximum redirects</span><b id="redirectval">—</b></div><div class="row section"><span>Concurrent resolves</span><b id="concurrentval">—</b></div><div class="notice section">The resolver follows bounded public HTTP redirects and static redirects. It does not automate CAPTCHA, ad completion, account login, or human verification.</div></div></section>
+
+<section class="page" id="page-commands"><div class="card"><h2>Slash commands</h2><div class="tablewrap"><table><thead><tr><th>COMMAND</th><th>DESCRIPTION</th><th>ACCESS</th></tr></thead><tbody><tr><td>/bypass</td><td>Resolve a supported public URL</td><td><span class="tag">Everyone</span></td></tr><tr><td>/history</td><td>Show your recent resolutions</td><td><span class="tag">User</span></td></tr><tr><td>/providers</td><td>List recognized providers</td><td><span class="tag">Everyone</span></td></tr><tr><td>/stats</td><td>Show resolver usage statistics</td><td><span class="tag">Manage Server</span></td></tr></tbody></table></div><p class="small">Command definitions are in main.py and sync when the bot connects.</p></div></section>
+
+<section class="page" id="page-servers"><div class="card"><h2>Connected Discord servers</h2><div class="tablewrap"><table><thead><tr><th>SERVER</th><th>SERVER ID</th><th>MEMBERS</th></tr></thead><tbody id="guildrows"><tr><td colspan="3" class="small">Connect the bot to view servers.</td></tr></tbody></table></div></div></section>
+
+<section class="page" id="page-history"><div class="card"><div class="sectionhead"><h2>Recent resolver history</h2><button onclick="loadHistory()">↻ Reload</button></div><div class="tablewrap"><table><thead><tr><th>TIME</th><th>PROVIDER</th><th>STATUS</th><th>SOURCE</th><th>DESTINATION</th></tr></thead><tbody id="historyrows"><tr><td colspan="5" class="small">No history loaded.</td></tr></tbody></table></div></div></section>
+
+<section class="page" id="page-security"><div class="card"><h2>Security status</h2><div class="row section"><span>Dashboard authentication</span><span class="tag">HTTP Basic Auth</span></div><div class="row section"><span>Token storage</span><span class="tag">Fernet encrypted</span></div><div class="row section"><span>Token returned to browser</span><span class="tag">Never</span></div><div class="row section"><span>Default bind address</span><span class="tag">127.0.0.1</span></div><div class="notice section">Keep DASHBOARD_PASSWORD and TOKEN_ENCRYPTION_KEY private. Back up the encryption key securely. Without it, saved tokens cannot be decrypted.</div></div></section>
+
+<section class="page" id="page-system"><div class="grid"><div class="card"><div class="small">PYTHON</div><div class="metric" id="pyver">—</div></div><div class="card"><div class="small">PLATFORM</div><div class="metric" style="font-size:17px" id="platform">—</div></div><div class="card"><div class="small">DATABASE</div><div class="metric" style="font-size:17px">SQLite</div></div><div class="card"><div class="small">PROCESS</div><div class="metric" style="font-size:17px">Active</div></div></div><div class="card section"><h2>Runtime controls</h2><p class="small">Stop or start the bot from Connect Bot. Restart the dashboard process from the terminal to reload code or environment changes.</p><div class="actions"><button class="danger" onclick="disconnectBot()">Stop bot</button><button onclick="refresh()">Refresh runtime</button></div></div></section>
+</main></div><div class="toast hidden" id="toast"></div>
 <script>
-async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const d=await r.json().catch(()=>({error:'Invalid server response'}));if(!r.ok)throw Error(d.error||'Request failed');return d}
-function uptime(s){if(!s)return '—';let h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h+'h '+m+'m'}
-async function refresh(){try{let d=await api('/api/status');let on=d.connected;document.getElementById('dot').className='dot '+(on?'on':'');document.getElementById('state').textContent=on?'CONNECTED':'OFFLINE';document.getElementById('identity').textContent=d.user||'NOT CONNECTED';document.getElementById('botname').textContent=on?d.user:'Bot is offline';document.getElementById('detail').textContent=on?'Gateway connected and accepting slash commands.':'Connect your Discord bot to start receiving slash commands.';document.getElementById('guilds').textContent=d.guilds;document.getElementById('latency').textContent=d.latency==null?'—':Math.round(d.latency)+' ms';document.getElementById('uptime').textContent=uptime(d.uptime);document.getElementById('total').textContent=d.total;document.getElementById('start').disabled=on;document.getElementById('stop').disabled=!on;document.getElementById('restart').disabled=!on;
-let ev=await api('/api/events');document.getElementById('events').innerHTML=ev.items.map(x=>'<div class="event"><span class="time">'+x.time+'</span><span class="'+(x.level==='ERROR'?'bad':x.level==='WARNING'?'warning':'ok')+'">'+x.level+'</span><span>'+escapeHtml(x.message)+'</span></div>').join('')||'<div class="muted">No events yet.</div>';
-}catch(e){document.getElementById('state').textContent='DASHBOARD ERROR';}}
-function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-async function connectBot(){let t=document.getElementById('token').value.trim(),m=document.getElementById('connectmsg');if(!t){m.textContent='Paste your Discord bot token first.';return}try{await api('/api/connect',{token:t});document.getElementById('token').value='';m.textContent='Token saved securely. Starting bot…';await refresh()}catch(e){m.textContent=e.message}}
-async function action(a){try{await api('/api/'+a,{});await refresh()}catch(e){alert(e.message)}}
-refresh();setInterval(refresh,3000);
+const $=id=>document.getElementById(id);
+function toast(s){$('toast').textContent=s;$('toast').classList.remove('hidden');setTimeout(()=>$('toast').classList.add('hidden'),3500)}
+async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{'Accept':'application/json'},body:body?JSON.stringify(body):undefined});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||('HTTP '+r.status));return d}
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function short(v){v=String(v??'');return v.length>54?v.slice(0,51)+'…':v}
+function logline(x){return '<div class="log"><span class="small">'+esc(x.time)+'</span> <b>'+esc(x.level)+'</b> '+esc(x.message)+'</div>'}
+function showPage(p){document.querySelectorAll('.page').forEach(x=>x.classList.remove('show'));$('page-'+p).classList.add('show');document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('active',x.dataset.page===p));$('pagetitle').textContent=({overview:'Overview',connect:'Connect Bot',monitor:'Monitoring',settings:'Bypass Settings',commands:'Commands',servers:'Servers',history:'History & Logs',security:'Security',system:'System'})[p]||p;location.hash=p;if(p==='history')loadHistory()}
+document.querySelectorAll('.nav').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showPage(a.dataset.page)}));
+async function connectBot(){const token=$('token').value.trim();if(!token){toast('Enter a bot token first.');return}const b=$('connectbtn');b.disabled=true;b.textContent='Connecting…';try{const d=await api('/api/connect',{token});$('token').value='';toast(d.message||'Connection request accepted.');await refresh()}catch(e){toast(e.message)}finally{b.disabled=false;b.textContent='Save & Connect Bot'}}
+async function disconnectBot(){try{const d=await api('/api/disconnect',{});toast(d.message);await refresh()}catch(e){toast(e.message)}}
+async function loadHistory(){try{const d=await api('/api/history');$('historyrows').innerHTML=d.items.length?d.items.map(x=>'<tr><td>'+esc(x.created_at)+'</td><td>'+esc(x.provider)+'</td><td>'+esc(x.status)+'</td><td title="'+esc(x.original_url)+'">'+esc(short(x.original_url))+'</td><td title="'+esc(x.destination_url)+'">'+esc(short(x.destination_url))+'</td></tr>').join(''):'<tr><td colspan="5" class="small">No resolver history yet.</td></tr>'}catch(e){toast(e.message)}}
+async function refresh(){try{const d=await api('/api/status');const b=d.bot;const on=b.connected;$('mstatus').textContent=on?'ONLINE':'OFFLINE';$('mguilds').textContent=b.guilds;$('mping').textContent=on?Math.round(b.latency*1000)+' ms':'—';$('mrequests').textContent=d.stats.total;$('botname').textContent=b.name||'No bot connected';$('botdetail').textContent=b.id?'ID '+b.id:'Connect a token to get started';$('botavatar').textContent=(b.name||'B').slice(0,1).toUpperCase();$('uptime').textContent=b.uptime||'—';$('botstate').textContent=on?'Connected':'Disconnected';$('connectstate').textContent=on?'Connected':'Not connected';$('topstatus').textContent=on?'Bot online':'Bot offline';$('topdot').className='dot '+(on?'on':'');$('botdot').className='dot '+(on?'on':'');$('sstatus').textContent=on?'ONLINE':'OFFLINE';$('suptime').textContent=b.uptime||'—';$('sping').textContent=on?Math.round(b.latency*1000)+' ms':'—';$('sguilds').textContent=b.guilds;$('timeoutval').textContent=d.config.timeout+' sec';$('redirectval').textContent=d.config.max_redirects;$('concurrentval').textContent=d.config.max_concurrent;$('pyver').textContent=d.system.python;$('platform').textContent=d.system.platform;$('guildrows').innerHTML=b.guild_list.length?b.guild_list.map(g=>'<tr><td>'+esc(g.name)+'</td><td>'+esc(g.id)+'</td><td>'+g.members+'</td></tr>').join(''):'<tr><td colspan="3" class="small">No servers available.</td></tr>';$('recentlogs').innerHTML=d.events.slice(0,5).map(logline).join('')||'<div class="small">No events yet.</div>';$('alllogs').innerHTML=d.events.map(logline).join('')||'<div class="small">No events yet.</div>'}catch(e){$('topstatus').textContent='Dashboard error';toast(e.message)}}
+const initial=location.hash.slice(1);if(initial&&$('page-'+initial))showPage(initial);refresh();setInterval(refresh,5000);
 </script></body></html>"""
 
 
 class Dashboard:
     def __init__(self, bot, store):
-        if not ADMIN_PASSWORD:
-            raise RuntimeError("Set DASHBOARD_PASSWORD before starting the dashboard.")
-        if not ENCRYPTION_KEY:
-            raise RuntimeError("Set TOKEN_ENCRYPTION_KEY (Fernet key) before starting the dashboard.")
-        self.bot, self.store = bot, store
-        self.fernet = Fernet(ENCRYPTION_KEY.encode())
-        self.task = None
-        self.started_at = None
-        self.events = []
-        self.app = web.Application(middlewares=[self.auth])
-        self.app.router.add_get("/", self.index)
-        self.app.router.add_get("/api/status", self.status)
-        self.app.router.add_get("/api/events", self.get_events)
-        self.app.router.add_post("/api/connect", self.connect)
-        self.app.router.add_post("/api/start", self.start)
-        self.app.router.add_post("/api/stop", self.stop)
-        self.app.router.add_post("/api/restart", self.restart)
+        self.bot = bot
+        self.store = store
+        self.host = os.getenv("DASHBOARD_HOST", "127.0.0.1")
+        self.port = int(os.getenv("DASHBOARD_PORT", "8080"))
+        self.password = os.getenv("DASHBOARD_PASSWORD", "")
+        self.encryption_key = os.getenv("TOKEN_ENCRYPTION_KEY", "")
+        self.token_path = Path(os.getenv("BOT_TOKEN_FILE", "data/discord-token.enc"))
+        self.bot_task: asyncio.Task | None = None
+        self.started_at: float | None = None
+        self.connect_lock = asyncio.Lock()
+
+    def _fernet(self):
+        if not self.encryption_key or self.encryption_key.startswith("replace-"):
+            raise web.HTTPServiceUnavailable(text="TOKEN_ENCRYPTION_KEY is not configured.")
+        try:
+            return Fernet(self.encryption_key.encode("ascii"))
+        except (ValueError, TypeError, UnicodeEncodeError) as exc:
+            raise web.HTTPServiceUnavailable(text="TOKEN_ENCRYPTION_KEY is invalid.") from exc
 
     @web.middleware
-    async def auth(self, request, handler):
+    async def auth_middleware(self, request, handler):
+        if not self.password or self.password.startswith("change-this"):
+            return web.Response(status=503, text="Set a strong DASHBOARD_PASSWORD in .env.")
         header = request.headers.get("Authorization", "")
         try:
             scheme, encoded = header.split(" ", 1)
-            user, password = base64.b64decode(encoded).decode().split(":", 1)
-        except Exception:
-            return web.Response(status=401, headers={"WWW-Authenticate": 'Basic realm="CANCER666 Dashboard"'})
-        if scheme.lower() != "basic" or not hmac.compare_digest(password, ADMIN_PASSWORD):
-            return web.Response(status=401, headers={"WWW-Authenticate": 'Basic realm="CANCER666 Dashboard"'})
+            decoded = base64.b64decode(encoded, validate=True).decode("utf-8")
+            _, supplied = decoded.split(":", 1)
+        except (ValueError, UnicodeDecodeError):
+            scheme, supplied = "", ""
+        if scheme.lower() != "basic" or not hmac.compare_digest(supplied, self.password):
+            return web.Response(status=401, headers={"WWW-Authenticate": 'Basic realm="Bot Bypass Dashboard"'})
         return await handler(request)
-
-    def log_event(self, message, level="INFO"):
-        self.events.insert(0, {"time": time.strftime("%H:%M:%S"), "level": level, "message": str(message)[:240]})
-        self.events[:] = self.events[:80]
 
     async def index(self, request):
         return web.Response(text=PAGE, content_type="text/html")
 
-    def read_token(self):
+    async def status(self, request):
+        connected = self.bot.is_ready() and not self.bot.is_closed()
+        user = self.bot.user if connected else None
+        uptime = None
+        if connected and self.started_at:
+            seconds = max(0, int(time.time() - self.started_at))
+            uptime = f"{seconds // 86400}d {(seconds % 86400) // 3600}h {(seconds % 3600) // 60}m"
+        guilds = [
+            {"name": guild.name, "id": str(guild.id),
+             "members": guild.member_count or len(guild.members)}
+            for guild in self.bot.guilds
+        ] if connected else []
+        stats = await self.store.stats()
+        return web.json_response({
+            "bot": {
+                "connected": connected, "name": user.name if user else None,
+                "id": str(user.id) if user else None,
+                "latency": self.bot.latency if connected else None,
+                "guilds": len(guilds), "guild_list": guilds, "uptime": uptime,
+            },
+            "stats": stats, "events": list(EVENTS),
+            "config": {
+                "timeout": os.getenv("RESOLVE_TIMEOUT", "12"),
+                "max_redirects": os.getenv("MAX_REDIRECTS", "10"),
+                "max_concurrent": os.getenv("MAX_CONCURRENT_RESOLVES", "4"),
+            },
+            "system": {"python": platform.python_version(), "platform": platform.system()},
+        })
+
+    async def _start_bot(self, token: str):
+        if self.bot_task and not self.bot_task.done():
+            if self.bot.is_ready():
+                raise web.HTTPConflict(text="A bot is already connected.")
+            raise web.HTTPConflict(text="A Discord connection attempt is already running.")
+        self.bot_task = asyncio.create_task(self.bot.start(token), name="discord-bot")
+        ready_task = asyncio.create_task(self.bot.wait_until_ready())
         try:
-            return self.fernet.decrypt(TOKEN_FILE.read_bytes()).decode()
-        except (OSError, InvalidToken):
-            return ""
+            done, _ = await asyncio.wait(
+                {self.bot_task, ready_task}, timeout=25,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if self.bot_task in done:
+                error = self.bot_task.exception()
+                if error:
+                    raise error
+                raise RuntimeError("Discord bot stopped before becoming ready.")
+            if ready_task not in done:
+                log.warning("Discord connection is still pending after 25 seconds.")
+                return False
+            self.started_at = time.time()
+            log.info("Discord bot connected as %s", self.bot.user)
+            return True
+        finally:
+            if not ready_task.done():
+                ready_task.cancel()
+            await asyncio.gather(ready_task, return_exceptions=True)
 
     async def connect(self, request):
         try:
             data = await request.json()
-            token = str(data.get("token", "")).strip()
-            if len(token) < 40 or len(token) > 200:
-                raise ValueError("Token format looks invalid.")
-            TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
-            TOKEN_FILE.write_bytes(self.fernet.encrypt(token.encode()))
+        except (ValueError, TypeError):
+            raise web.HTTPBadRequest(text="Request body must be valid JSON.")
+        token = data.get("token") if isinstance(data, dict) else None
+        if not isinstance(token, str):
+            raise web.HTTPBadRequest(text="A Discord bot token is required.")
+        token = token.strip()
+        if len(token) < 40 or len(token) > 256 or any(ch.isspace() for ch in token):
+            raise web.HTTPBadRequest(text="Token format looks invalid.")
+        async with self.connect_lock:
+            fernet = self._fernet()
+            self.token_path.parent.mkdir(parents=True, exist_ok=True)
             try:
-                TOKEN_FILE.chmod(0o600)
+                ready = await self._start_bot(token)
+            except discord.LoginFailure:
+                raise web.HTTPUnauthorized(text="Discord rejected the token. Use a Bot Token from Developer Portal.")
+            except web.HTTPException:
+                raise
+            except Exception as exc:
+                log.exception("Discord bot connection failed")
+                raise web.HTTPBadGateway(text=f"Discord connection failed: {type(exc).__name__}.") from exc
+            encrypted = fernet.encrypt(token.encode("utf-8"))
+            self.token_path.write_bytes(encrypted)
+            try:
+                self.token_path.chmod(0o600)
             except OSError:
                 pass
-            self.log_event("Discord token encrypted and saved.")
-            await self._start(token)
-            return web.json_response({"ok": True})
-        except (ValueError, json.JSONDecodeError) as exc:
-            return web.json_response({"error": str(exc)}, status=400)
-        except Exception as exc:
-            self.log_event("Bot connection failed: " + str(exc), "ERROR")
-            return web.json_response({"error": "Could not connect bot: " + str(exc)[:180]}, status=400)
+            message = "Bot connected successfully." if ready else "Connection is pending. Check Monitoring in a moment."
+            return web.json_response({"ok": True, "message": message}, status=200 if ready else 202)
 
-    async def _start(self, token=None):
-        if self.task and not self.task.done():
-            return
-        token = token or self.read_token()
-        if not token:
-            raise ValueError("No saved bot token. Paste one above.")
-        self.task = asyncio.create_task(self.bot.start(token))
-        self.started_at = time.time()
-        await asyncio.sleep(0.8)
-        if self.task.done():
-            exc = self.task.exception()
-            if exc:
-                raise RuntimeError(str(exc))
-        self.log_event("Discord bot connection started.")
+    async def disconnect(self, request):
+        async with self.connect_lock:
+            if not self.bot.is_closed():
+                await self.bot.close()
+            if self.bot_task and not self.bot_task.done():
+                try:
+                    await asyncio.wait_for(self.bot_task, timeout=10)
+                except asyncio.TimeoutError:
+                    self.bot_task.cancel()
+                    await asyncio.gather(self.bot_task, return_exceptions=True)
+                except Exception:
+                    pass
+            self.started_at = None
+            log.info("Discord bot disconnected from dashboard")
+        return web.json_response({"ok": True, "message": "Bot disconnected."})
 
-    async def start(self, request):
-        try:
-            await self._start()
-            return web.json_response({"ok": True})
-        except Exception as exc:
-            return web.json_response({"error": str(exc)}, status=400)
-
-    async def stop(self, request):
-        if self.bot.is_ready():
-            await self.bot.close()
-        if self.task and not self.task.done():
-            self.task.cancel()
-            await asyncio.gather(self.task, return_exceptions=True)
-        self.log_event("Bot stopped by dashboard.", "WARNING")
-        return web.json_response({"ok": True})
-
-    async def restart(self, request):
-        await self.stop(request)
-        try:
-            await self._start()
-            return web.json_response({"ok": True})
-        except Exception as exc:
-            return web.json_response({"error": str(exc)}, status=400)
-
-    async def status(self, request):
-        try:
-            stats = await self.store.stats()
-            total = stats.get("total", 0)
-        except Exception:
-            total = 0
-        ready = self.bot.is_ready()
-        return web.json_response({
-            "connected": ready,
-            "user": str(self.bot.user) if ready else None,
-            "guilds": len(self.bot.guilds) if ready else 0,
-            "latency": self.bot.latency * 1000 if ready else None,
-            "uptime": int(time.time() - self.started_at) if ready and self.started_at else 0,
-            "total": total,
-        })
-
-    async def get_events(self, request):
-        return web.json_response({"items": self.events})
+    async def history(self, request):
+        items = await self.store.recent_history(limit=100)
+        return web.json_response({"items": items})
 
     async def run(self):
-        runner = web.AppRunner(self.app)
+        app = web.Application(middlewares=[self.auth_middleware], client_max_size=16 * 1024)
+        app.router.add_get("/", self.index)
+        app.router.add_get("/api/status", self.status)
+        app.router.add_post("/api/connect", self.connect)
+        app.router.add_post("/api/disconnect", self.disconnect)
+        app.router.add_get("/api/history", self.history)
+        runner = web.AppRunner(app, access_log=log)
         await runner.setup()
-        site = web.TCPSite(runner, HOST, PORT)
+        site = web.TCPSite(runner, self.host, self.port)
         await site.start()
-        self.log_event(f"Dashboard listening on http://{HOST}:{PORT}")
-        log.info("Dashboard listening on http://%s:%s", HOST, PORT)
-        token = self.read_token()
-        if token:
-            try:
-                await self._start(token)
-            except Exception as exc:
-                self.log_event("Saved token could not connect: " + str(exc), "ERROR")
-        await asyncio.Event().wait()
+        log.info("Dashboard listening on http://%s:%s", self.host, self.port)
+        try:
+            await asyncio.Event().wait()
+        finally:
+            if self.bot_task and not self.bot_task.done():
+                await self.disconnect(None)
+            await runner.cleanup()
