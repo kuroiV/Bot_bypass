@@ -233,7 +233,7 @@ python main.py
 
 Open **http://127.0.0.1:8080** in the Android browser on the same device. Keep Termux running while the bot is online; press `Ctrl+C` in the terminal to stop it cleanly.
 
-If a native dependency fails to build, update Termux and confirm the build packages above are installed. Do not disable TLS certificate verification to work around installation problems.
+If a native dependency fails to build, update Termux and confirm the build packages above are installed. `cryptography` may compile from source on Android and requires Rust 1.85 or newer; check with `rustc --version` and update the Termux Rust package if needed. Do not disable TLS certificate verification to work around installation problems.
 
 ## Data and backups
 
