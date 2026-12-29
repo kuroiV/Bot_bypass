@@ -31,6 +31,7 @@ class StoreDashboardTests(unittest.TestCase):
                     VALUES ('1', 'https://a.test', 'https://b.test', 'Legacy',
                         'RESOLVED', 1)
                 """)
+            db.close()
             store = Store(str(path))
 
             async def scenario():
