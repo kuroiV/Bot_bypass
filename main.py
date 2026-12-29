@@ -17,6 +17,7 @@ from resolver import LinkResolver, ResolverError, PROVIDERS
 from storage import Store
 from rate_limit import SlidingWindowRateLimiter
 from request_monitor import RequestMonitor
+from request_admission import RequestAdmission
 from access_control import AccessPolicy
 from runtime_config import parse_env_float, parse_env_int, validate_runtime_config
 
@@ -52,7 +53,7 @@ store = Store(DATABASE_PATH)
 MAX_QUEUED_RESOLVES = 16
 resolve_slots = asyncio.Semaphore(MAX_CONCURRENT)
 # Bound admitted work (running plus waiting) so bursts cannot create unlimited tasks.
-resolve_admission = asyncio.Semaphore(MAX_CONCURRENT + MAX_QUEUED_RESOLVES)
+resolve_admission = RequestAdmission(MAX_CONCURRENT + MAX_QUEUED_RESOLVES)
 bypass_limiter = SlidingWindowRateLimiter(BYPASS_RATE_LIMIT, BYPASS_RATE_WINDOW)
 request_monitor = RequestMonitor()
 access_policy = AccessPolicy()
@@ -138,13 +139,12 @@ async def bypass(interaction: discord.Interaction, link: str):
             )
             return
     await interaction.response.defer(ephemeral=True, thinking=True)
-    if resolve_admission.locked():
+    if not await resolve_admission.try_acquire():
         await interaction.followup.send(
             "Resolver capacity is full. Please try again in a moment.",
             ephemeral=True,
         )
         return
-    await resolve_admission.acquire()
     request_id = None
     try:
         request_id = request_monitor.start(link)
