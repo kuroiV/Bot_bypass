@@ -35,10 +35,17 @@ class AccessPolicy:
 
     def configure(self, whitelist_users=None, whitelist_guilds=None,
                    blacklist_users=None, blacklist_guilds=None):
-        self.whitelist_users = self._normalize(whitelist_users)
-        self.whitelist_guilds = self._normalize(whitelist_guilds)
-        self.blacklist_users = self._normalize(blacklist_users)
-        self.blacklist_guilds = self._normalize(blacklist_guilds)
+        normalized = {
+            "whitelist_users": self._normalize(whitelist_users),
+            "whitelist_guilds": self._normalize(whitelist_guilds),
+            "blacklist_users": self._normalize(blacklist_users),
+            "blacklist_guilds": self._normalize(blacklist_guilds),
+        }
+        # Publish only after every list validates, so failed updates are atomic.
+        self.whitelist_users = normalized["whitelist_users"]
+        self.whitelist_guilds = normalized["whitelist_guilds"]
+        self.blacklist_users = normalized["blacklist_users"]
+        self.blacklist_guilds = normalized["blacklist_guilds"]
 
     def decision(self, user_id, guild_id=None):
         user = str(user_id)
