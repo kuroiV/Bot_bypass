@@ -152,14 +152,18 @@ class Store:
             """, (user_id, limit)).fetchall()
             return [dict(row) for row in rows]
 
-    async def stats(self):
+    async def stats(self, guild_id=None):
+        """Return aggregate statistics, optionally scoped to one Discord guild."""
         async with self._lock:
-            return await asyncio.to_thread(self._stats_sync)
+            return await asyncio.to_thread(self._stats_sync, guild_id)
 
-    def _stats_sync(self):
+    def _stats_sync(self, guild_id=None):
         with self._connect() as db:
+            scoped = guild_id is not None
+            where = " WHERE guild_id = ?" if scoped else ""
+            params = (str(guild_id),) if scoped else ()
             total = db.execute(
-                "SELECT value FROM counters WHERE name = 'total_resolutions'"
+                "SELECT COUNT(*) AS amount FROM resolutions" + where, params
             ).fetchone()
             providers = db.execute("""
                 SELECT provider, COUNT(*) AS amount,
@@ -167,8 +171,14 @@ class Store:
                        SUM(CASE WHEN status = 'RESOLVED' THEN 0 ELSE 1 END) AS failed,
                        ROUND(AVG(duration_ms)) AS avg_duration_ms
                 FROM resolutions
-                GROUP BY provider ORDER BY amount DESC LIMIT 10
-            """).fetchall()
+            """ + where + " GROUP BY provider ORDER BY amount DESC LIMIT 10", params).fetchall()
+            health_where = " WHERE r.created_at >= datetime('now', '-24 hours')"
+            health_params = ()
+            latest_scope = ""
+            if scoped:
+                health_where += " AND r.guild_id = ?"
+                health_params = (str(guild_id), str(guild_id))
+                latest_scope = " AND latest.guild_id = ?"
             provider_health = db.execute("""
                 SELECT r.provider,
                        COUNT(*) AS attempts_24h,
@@ -177,13 +187,13 @@ class Store:
                        ROUND(100.0 * SUM(CASE WHEN r.status = 'RESOLVED' THEN 1 ELSE 0 END) / COUNT(*), 1) AS success_rate_24h,
                        MAX(r.created_at) AS last_attempt,
                        (SELECT latest.status FROM resolutions AS latest
-                        WHERE latest.provider = r.provider
+                        WHERE latest.provider = r.provider""" + latest_scope + """
                         ORDER BY latest.id DESC LIMIT 1) AS last_status
                 FROM resolutions AS r
-                WHERE r.created_at >= datetime('now', '-24 hours')
+            """ + health_where + """
                 GROUP BY r.provider
                 ORDER BY attempts_24h DESC, r.provider ASC
-            """).fetchall()
+            """, health_params).fetchall()
             health_rows = []
             for row in provider_health:
                 item = dict(row)
@@ -195,23 +205,26 @@ class Store:
                     "DEGRADED" if rate >= 50 else "UNHEALTHY"
                 )
                 health_rows.append(item)
+            performance = db.execute("""
+                SELECT COALESCE(ROUND(AVG(duration_ms)), 0) AS avg_duration_ms,
+                       COALESCE(ROUND(AVG(redirect_count), 2), 0) AS avg_redirects,
+                       COALESCE(SUM(CASE WHEN status = 'RESOLVED' THEN 1 ELSE 0 END), 0) AS successful,
+                       COALESCE(SUM(CASE WHEN status = 'RESOLVED' THEN 0 ELSE 1 END), 0) AS failed
+                FROM resolutions
+            """ + where, params).fetchone()
+            daily = db.execute("""
+                SELECT date(created_at) AS day, COUNT(*) AS amount
+                FROM resolutions
+            """ + where + (" AND " if scoped else " WHERE ") + """
+                date(created_at) >= date('now', '-6 days')
+                GROUP BY day ORDER BY day
+            """, params).fetchall()
             return {
-                "total": int(total["value"]) if total else 0,
+                "total": int(total["amount"] or 0),
                 "providers": [dict(row) for row in providers],
                 "provider_health": health_rows,
-                "performance": dict(db.execute("""
-                    SELECT COALESCE(ROUND(AVG(duration_ms)), 0) AS avg_duration_ms,
-                           COALESCE(ROUND(AVG(redirect_count), 2), 0) AS avg_redirects,
-                           COALESCE(SUM(CASE WHEN status = 'RESOLVED' THEN 1 ELSE 0 END), 0) AS successful,
-                           COALESCE(SUM(CASE WHEN status = 'RESOLVED' THEN 0 ELSE 1 END), 0) AS failed
-                    FROM resolutions
-                """).fetchone()),
-                "daily": [dict(row) for row in db.execute("""
-                    SELECT date(created_at) AS day, COUNT(*) AS amount
-                    FROM resolutions
-                    WHERE date(created_at) >= date('now', '-6 days')
-                    GROUP BY date(created_at) ORDER BY day
-                """).fetchall()],
+                "performance": dict(performance),
+                "daily": [dict(row) for row in daily],
             }
 
     async def recent_history(self, limit=100):
