@@ -851,6 +851,39 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_configuration_export_falls_back_when_persisted_numeric_settings_are_invalid(self):
+        import json
+        from aiohttp.test_utils import make_mocked_request
+
+        class StoreWithSettings:
+            async def get_settings(self):
+                return {
+                    "timeout": "not-a-number",
+                    "max_redirects": "999",
+                    "rate_limit": "5",
+                    "rate_window": "60",
+                }
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+        dashboard.store = StoreWithSettings()
+
+        async def scenario():
+            response = await dashboard.export_config(
+                make_mocked_request("GET", "/api/config/export")
+            )
+            payload = json.loads(response.text)
+            self.assertEqual(payload["settings"]["timeout"], dashboard.resolver.timeout)
+            self.assertEqual(
+                payload["settings"]["max_redirects"], dashboard.resolver.max_redirects
+            )
+            self.assertEqual(payload["settings"]["rate_limit"], dashboard.rate_limiter.limit)
+            self.assertEqual(
+                payload["settings"]["rate_window"],
+                dashboard.rate_limiter.window_seconds,
+            )
+
+        asyncio.run(scenario())
+
     def test_configuration_import_validates_and_applies_settings(self):
         from unittest.mock import AsyncMock
         from rate_limit import SlidingWindowRateLimiter
