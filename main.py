@@ -50,7 +50,7 @@ except ValueError as exc:
 
 resolver = LinkResolver(timeout=TIMEOUT, max_redirects=MAX_REDIRECTS, max_retries=MAX_RETRIES)
 store = Store(DATABASE_PATH)
-MAX_QUEUED_RESOLVES = 16
+MAX_QUEUED_RESOLVES = MAX_CONCURRENT
 resolve_slots = asyncio.Semaphore(MAX_CONCURRENT)
 # Bound admitted work (running plus waiting) so bursts cannot create unlimited tasks.
 resolve_admission = RequestAdmission(MAX_CONCURRENT + MAX_QUEUED_RESOLVES)
