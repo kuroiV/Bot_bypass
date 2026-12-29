@@ -345,6 +345,25 @@ class ResolverRetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.calls, 3)
 
 
+    async def test_response_body_over_inspection_limit_fails_closed(self):
+        class Content:
+            async def iter_chunked(self, size):
+                yield b"x" * 1025
+
+        response = type("Response", (), {"content": Content()})()
+        resolver = LinkResolver(max_body_bytes=1024)
+        with self.assertRaisesRegex(ResolverError, "exceeds the 1024-byte inspection limit"):
+            await resolver._read_limited(response)
+
+    async def test_response_body_at_inspection_limit_is_accepted(self):
+        class Content:
+            async def iter_chunked(self, size):
+                yield b"x" * 1024
+
+        response = type("Response", (), {"content": Content()})()
+        resolver = LinkResolver(max_body_bytes=1024)
+        self.assertEqual(await resolver._read_limited(response), b"x" * 1024)
+
     async def test_retries_transient_disconnect_then_resolves(self):
         from unittest.mock import patch, AsyncMock
 
