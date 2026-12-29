@@ -345,6 +345,28 @@ class ResolverRetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.calls, 3)
 
 
+    async def test_final_connection_error_is_sanitized(self):
+        from unittest.mock import patch
+        import aiohttp
+
+        class Session:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            def get(self, *args, **kwargs):
+                raise aiohttp.ClientOSError("sensitive low-level socket detail")
+
+        with patch("resolver.aiohttp.ClientSession", return_value=Session()):
+            with patch("resolver.aiohttp.TCPConnector"):
+                with patch("resolver.aiohttp.ClientTimeout"):
+                    with self.assertRaisesRegex(
+                        ResolverError, "Network request failed after retries: ClientOSError"
+                    ) as caught:
+                        await LinkResolver(max_retries=0).resolve("https://bit.ly/example")
+
+        self.assertNotIn("sensitive low-level socket detail", str(caught.exception))
+
     async def test_response_body_over_inspection_limit_fails_closed(self):
         class Content:
             async def iter_chunked(self, size):
