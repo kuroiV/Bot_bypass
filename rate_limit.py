@@ -53,8 +53,8 @@ class SlidingWindowRateLimiter:
 
     def configure(self, limit: int, window_seconds: int):
         """Apply validated runtime limits to subsequent checks."""
-        limit, window_seconds = int(limit), int(window_seconds)
-        if not 1 <= limit <= 100 or not 5 <= window_seconds <= 3600:
+        if (type(limit) is not int or type(window_seconds) is not int
+                or not 1 <= limit <= 100 or not 5 <= window_seconds <= 3600):
             raise ValueError("Rate limit must be 1–100 and window 5–3600 seconds")
         self.limit = limit
         self.window_seconds = window_seconds
