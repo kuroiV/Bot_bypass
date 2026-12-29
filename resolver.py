@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import math
 import re
 import socket
 from dataclasses import dataclass
@@ -159,8 +160,11 @@ class LinkResolver:
 
     def __init__(self, timeout: float = 12, max_redirects: int = 10,
                  max_body_bytes: int = 512 * 1024, max_retries: int = 2):
-        if (timeout <= 0 or max_redirects < 0 or max_body_bytes < 1024
-                or max_retries < 0 or max_retries > 5):
+        if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+                or not math.isfinite(timeout) or not 0 < timeout <= 120
+                or type(max_redirects) is not int or not 0 <= max_redirects <= 20
+                or type(max_body_bytes) is not int or not 1024 <= max_body_bytes <= 2 * 1024 * 1024
+                or type(max_retries) is not int or not 0 <= max_retries <= 5):
             raise ValueError("Invalid resolver limits")
         self.timeout = timeout
         self.max_redirects = max_redirects
