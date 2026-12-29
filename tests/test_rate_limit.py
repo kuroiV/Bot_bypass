@@ -25,6 +25,21 @@ class SlidingWindowRateLimiterTests(unittest.TestCase):
         self.assertTrue(limiter.check(("guild-a", "user"))[0])
         self.assertTrue(limiter.check(("guild-b", "user"))[0])
 
+    def test_periodic_cleanup_does_not_drop_first_event_after_expiry(self):
+        now = [0.0]
+        limiter = SlidingWindowRateLimiter(
+            limit=1, window_seconds=10, clock=lambda: now[0]
+        )
+        self.assertTrue(limiter.check("target")[0])
+        now[0] = 11.0
+        # Trigger periodic cleanup on the target's next check (check 128).
+        for index in range(126):
+            self.assertTrue(limiter.check(f"other-{index}")[0])
+        self.assertTrue(limiter.check("target")[0])
+        allowed, retry = limiter.check("target")
+        self.assertFalse(allowed)
+        self.assertGreaterEqual(retry, 1)
+
     def test_runtime_configuration_and_block_tracking(self):
         now = [100.0]
         limiter = SlidingWindowRateLimiter(limit=2, window_seconds=60, clock=lambda: now[0])
