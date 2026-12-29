@@ -37,7 +37,16 @@ class SlidingWindowRateLimiter:
         # one active window. Do not evict live buckets: that would reset their
         # rate limits. Unknown keys fail closed until capacity becomes available.
         if key not in self._events and len(self._events) >= self.MAX_TRACKED_KEYS:
-            return False, self.window_seconds
+            # A full table may consist entirely of expired buckets between
+            # periodic sweeps; reclaim them before rejecting a new caller.
+            stale = [
+                item for item, events in self._events.items()
+                if not events or events[-1] <= cutoff
+            ]
+            for item in stale:
+                self._events.pop(item, None)
+            if len(self._events) >= self.MAX_TRACKED_KEYS:
+                return False, self.window_seconds
 
         # Fetch the bucket after cleanup so an expired bucket cannot become
         # detached from the mapping and silently lose this request's event.
