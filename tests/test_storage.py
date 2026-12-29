@@ -65,6 +65,22 @@ class StoreDashboardTests(unittest.TestCase):
             if os.name == "posix":
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
+    def test_wal_sidecars_are_private_on_posix(self):
+        import os
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wal-private.sqlite3"
+            store = Store(str(path))
+            db = store._connect()
+            try:
+                db.execute("CREATE TABLE private_data (value TEXT)")
+                if os.name == "posix":
+                    for suffix in ("-wal", "-shm"):
+                        sidecar = Path(str(path) + suffix)
+                        if sidecar.exists():
+                            self.assertEqual(sidecar.stat().st_mode & 0o777, 0o600)
+            finally:
+                db.close()
+
     def test_initialize_passes_sqlite_integrity_check_for_valid_database(self):
         with tempfile.TemporaryDirectory() as directory:
             store = Store(str(Path(directory) / "valid.sqlite3"))
