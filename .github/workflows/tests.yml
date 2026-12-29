@@ -26,9 +26,10 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -r requirements.txt
       - run: python -m pip install pip-audit
-      - run: python -m pip install bandit==1.9.4
+      - run: python -m pip install bandit==1.9.4 ruff==0.17.8
       - run: python -m pip check
       - run: pip-audit --strict
+      - run: ruff check .
       - run: bandit -l access_control.py dashboard.py main.py rate_limit.py request_admission.py request_monitor.py resolver.py runtime_config.py storage.py
       - run: python -m compileall -q .
       - run: python -m unittest discover -s tests -v
