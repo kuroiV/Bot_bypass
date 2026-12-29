@@ -18,6 +18,10 @@ class URLValidationTests(unittest.TestCase):
         with self.assertRaises(ResolverError):
             normalize_url("http://127.0.0.1/")
 
+    def test_accepts_public_ipv6_literal(self):
+        url = "https://[2606:4700:4700::1111]/"
+        self.assertEqual(normalize_url(url), url)
+
     def test_rejects_non_public_ipv6_literals(self):
         for url in (
             "http://[::1]/",
