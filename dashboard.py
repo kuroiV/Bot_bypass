@@ -279,7 +279,9 @@ class Dashboard:
                 except (ValueError, UnicodeDecodeError):
                     scheme, supplied = "", ""
 
-                if scheme.lower() != "basic" or not hmac.compare_digest(supplied, self.password):
+                if scheme.lower() != "basic" or not hmac.compare_digest(
+                    supplied.encode("utf-8"), self.password.encode("utf-8")
+                ):
                     attempts += 1
                     if attempts >= self.auth_max_attempts:
                         locked_until = now + self.auth_lockout_seconds
