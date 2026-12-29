@@ -186,6 +186,33 @@ class BypassCommandTests(unittest.IsolatedAsyncioTestCase):
         interaction.response.send_message.assert_awaited_once()
         interaction.response.defer.assert_not_awaited()
 
+    async def test_cancelled_resolution_releases_admission_and_monitor(self):
+        resolver = SimpleNamespace(
+            resolve=AsyncMock(side_effect=asyncio.CancelledError())
+        )
+        store = SimpleNamespace(add_resolution=AsyncMock())
+        monitor = SimpleNamespace(start=Mock(return_value="request-cancelled"), finish=Mock())
+        admission = RequestAdmission(1)
+        interaction = self.make_interaction()
+
+        with patch.multiple(
+            main,
+            resolve_admission=admission,
+            resolve_slots=asyncio.Semaphore(1),
+            resolver=resolver,
+            store=store,
+            request_monitor=monitor,
+            access_policy=SimpleNamespace(decision=Mock(return_value="NORMAL")),
+            bypass_limiter=SimpleNamespace(check=Mock(return_value=(True, 0))),
+        ):
+            with self.assertRaises(asyncio.CancelledError):
+                await main.bypass.callback(interaction, "https://bit.ly/example")
+
+        monitor.finish.assert_called_once_with("request-cancelled")
+        store.add_resolution.assert_not_awaited()
+        self.assertTrue(await admission.try_acquire())
+        admission.release()
+
     async def test_history_is_scoped_to_invoking_user(self):
         interaction = self.make_interaction()
         store = SimpleNamespace(history=AsyncMock(return_value=[]))
