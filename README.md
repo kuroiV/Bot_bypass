@@ -252,7 +252,8 @@ If a native dependency fails to build, update Termux and confirm the build packa
 ## Security notes
 
 - The dashboard binds to `127.0.0.1` by default.
-- Remote binding requires `DASHBOARD_ALLOW_REMOTE=true`, a peer IP listed in `DASHBOARD_TRUSTED_PROXY_IPS`, and `X-Forwarded-Proto: https`. The reverse proxy must overwrite `X-Forwarded-Proto` and `X-Forwarded-For`, preserve the external `Host` header, and connect from its configured peer IP; this application does not terminate TLS itself.
+- A reverse proxy on the same host should connect to `127.0.0.1:8080`; keep the dashboard bound to loopback and leave remote binding disabled.
+- Remote binding (for a proxy on another host/container) requires `DASHBOARD_ALLOW_REMOTE=true`, a peer IP listed in `DASHBOARD_TRUSTED_PROXY_IPS`, and `X-Forwarded-Proto: https`. The reverse proxy must overwrite `X-Forwarded-Proto` and `X-Forwarded-For`, preserve the external `Host` header, and connect from its configured peer IP; this application does not terminate TLS itself.
 - Do not expose the dashboard directly to the public internet.
 - Dashboard authentication uses HTTP Basic authentication, requires a password of at least 16 characters, and temporarily locks out a client after repeated failed attempts.
 - State-changing dashboard requests enforce same-origin protections. Security headers are applied to dashboard responses.
