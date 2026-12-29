@@ -141,8 +141,18 @@ class HTMLInspectionTests(unittest.TestCase):
 
 class ResolverConfigTests(unittest.TestCase):
     def test_invalid_limits(self):
-        with self.assertRaises(ValueError):
-            LinkResolver(timeout=0)
+        for kwargs in (
+            {"timeout": 0}, {"timeout": float("nan")},
+            {"timeout": float("inf")}, {"timeout": True},
+            {"timeout": 121}, {"max_redirects": -1},
+            {"max_redirects": 1.5}, {"max_redirects": True},
+            {"max_redirects": 21}, {"max_body_bytes": 1023},
+            {"max_body_bytes": 1024.5}, {"max_body_bytes": True},
+            {"max_body_bytes": 2 * 1024 * 1024 + 1},
+        ):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError):
+                    LinkResolver(**kwargs)
 
     def test_retry_count_is_bounded(self):
         with self.assertRaises(ValueError):
