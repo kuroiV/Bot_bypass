@@ -50,10 +50,16 @@ class DashboardSecurityTests(unittest.TestCase):
             "DASHBOARD_HOST": "0.0.0.0",
             "DASHBOARD_PORT": "8080",
             "DASHBOARD_ALLOW_REMOTE": "true",
+            "DASHBOARD_TRUSTED_PROXY_IPS": "10.0.0.2,127.0.0.1",
         }
         with patch.dict(os.environ, env, clear=False):
             dashboard = Dashboard(Dummy(), Dummy())
             self.assertEqual(dashboard.host, "0.0.0.0")
+            self.assertTrue(dashboard.remote_binding)
+            self.assertEqual(
+                {str(ip) for ip in dashboard.trusted_proxy_ips},
+                {"10.0.0.2", "127.0.0.1"},
+            )
 
     def test_dashboard_port_must_be_valid(self):
         for port in ("0", "65536", "not-a-port"):
