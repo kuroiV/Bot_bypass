@@ -743,6 +743,28 @@ class DashboardSecurityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "comma-separated list of IP addresses"):
                 Dashboard(Dummy(), Dummy())
 
+    def test_authentication_supports_unicode_passwords(self):
+        password = "пароль-для-dashboard-2026"
+        dashboard = self.make_dashboard(password, Fernet.generate_key())
+
+        async def scenario():
+            from aiohttp import web
+
+            credential = base64.b64encode(
+                ("admin:" + password).encode("utf-8")
+            ).decode()
+            request = make_mocked_request(
+                "GET", "/", headers={"Authorization": "Basic " + credential}
+            )
+
+            async def handler(_request):
+                return web.Response(text="ok")
+
+            response = await dashboard.auth_middleware(request, handler)
+            self.assertEqual(response.status, 200)
+
+        asyncio.run(scenario())
+
     def test_authentication_rejects_cross_origin_post(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
