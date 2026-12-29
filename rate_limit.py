@@ -9,10 +9,11 @@ class SlidingWindowRateLimiter:
     MAX_TRACKED_KEYS = 10000
 
     def __init__(self, limit: int = 5, window_seconds: int = 60, clock=None):
-        if limit < 1 or window_seconds < 1:
-            raise ValueError("Rate limit and window must be positive")
-        self.limit = int(limit)
-        self.window_seconds = int(window_seconds)
+        if (type(limit) is not int or type(window_seconds) is not int
+                or not 1 <= limit <= 100 or not 5 <= window_seconds <= 3600):
+            raise ValueError("Rate limit must be 1–100 and window 5–3600 seconds")
+        self.limit = limit
+        self.window_seconds = window_seconds
         self.clock = clock or time.monotonic
         self._events = defaultdict(deque)
         self._checks = 0
