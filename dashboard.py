@@ -237,6 +237,9 @@ class Dashboard:
                 status=403,
                 text="Remote dashboard access requires HTTPS through a configured trusted proxy.",
             )
+        elif self.remote_binding:
+            forwarded_for = request.headers["X-Forwarded-For"].split(",", 1)[0].strip()
+            client_key = str(ipaddress.ip_address(forwarded_for))
         if response is None:
             self._prune_auth_failures(now)
             if client_key in self.auth_failures or len(self.auth_failures) < 2048:
