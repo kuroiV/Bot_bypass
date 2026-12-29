@@ -41,6 +41,13 @@ class RuntimeConfigTests(unittest.TestCase):
     def test_accepts_documented_defaults(self):
         self.valid()
 
+    def test_rejects_invalid_timeout_types(self):
+        for timeout in (True, False, "12", None):
+            with self.subTest(timeout=timeout):
+                with self.assertRaisesRegex(ValueError, "RESOLVE_TIMEOUT"):
+                    validate_runtime_config(timeout=timeout, max_redirects=10,
+                        max_retries=2, max_concurrent=4, rate_limit=5, rate_window=60)
+
     def test_rejects_non_finite_timeout(self):
         for timeout in (float("nan"), float("inf"), float("-inf")):
             with self.subTest(timeout=timeout):
