@@ -57,7 +57,7 @@ The dashboard is designed for a single bot instance. It is responsive and can be
 4. The result and resolution metadata are saved to SQLite.
 5. The bot replies privately with the detected status and destination, when available.
 
-The resolver uses public-address checks and revalidates redirect destinations. It does not automatically complete a provider's human-facing steps.
+The resolver uses public-address checks, revalidates redirect destinations, and enforces a 120-second total deadline per resolution in addition to per-request timeouts. It does not automatically complete a provider's human-facing steps.
 
 ## Requirements
 
