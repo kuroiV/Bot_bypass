@@ -15,6 +15,18 @@ class RequestAdmissionTests(unittest.IsolatedAsyncioTestCase):
         admission.release()
         admission.release()
 
+    async def test_concurrent_admission_never_exceeds_capacity(self):
+        import asyncio
+
+        admission = RequestAdmission(3)
+        results = await asyncio.gather(
+            *(admission.try_acquire() for _ in range(25))
+        )
+        admitted = sum(results)
+        self.assertEqual(admitted, 3)
+        for _ in range(admitted):
+            admission.release()
+
     async def test_rejected_requests_do_not_consume_capacity(self):
         admission = RequestAdmission(1)
         self.assertTrue(await admission.try_acquire())
