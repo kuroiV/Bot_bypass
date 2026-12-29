@@ -209,6 +209,7 @@ class LinkResolver:
                     raise ResolverError("Redirect loop detected")
                 chain.append(current)
                 try:
+                    redirected = False
                     for attempt in range(self.max_retries + 1):
                         retry_delay = None
                         async with session.get(
@@ -223,6 +224,7 @@ class LinkResolver:
                                     final_status = "REDIRECT_WITHOUT_LOCATION"
                                     break
                                 current = urljoin(current, location)
+                                redirected = True
                                 break
                             else:
                                 content_type = response.headers.get("Content-Type", "").lower()
@@ -234,6 +236,7 @@ class LinkResolver:
                                         break
                                     if next_url:
                                         current = next_url
+                                        redirected = True
                                         break
                                 if response.status >= 400:
                                     final_status = "HTTP_" + str(response.status)
@@ -246,8 +249,9 @@ class LinkResolver:
 
                     if final_status != "RESOLVED":
                         break
-                    # A changed URL means the response was a redirect or static HTML redirect.
-                    if current != chain[-1]:
+                    if redirected:
+                        if current == chain[-1]:
+                            raise ResolverError("Redirect loop detected")
                         continue
                     break
                 except asyncio.TimeoutError as exc:
