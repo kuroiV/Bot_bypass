@@ -285,7 +285,7 @@ For a useful bug report, include the operating system, Python version, the relev
 
 ## Development checks
 
-The GitHub Actions workflow runs the automated test suite on Python 3.12 and 3.14, checks installed dependency consistency with `pip check`, and compiles the Python source.
+The GitHub Actions workflow runs the automated test suite on Python 3.12 and 3.14, checks installed dependency consistency with `pip check`, audits installed packages with `pip-audit`, runs Bandit against production modules, and compiles the Python source.
 
 Run the tests locally with:
 
