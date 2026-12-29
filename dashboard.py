@@ -701,11 +701,11 @@ class Dashboard:
         app.router.add_get("/api/audit", self.audit_history)
         app.router.add_post("/api/history/clear", self.clear_history)
         runner = web.AppRunner(app, access_log=log)
-        await runner.setup()
-        site = web.TCPSite(runner, self.host, self.port)
-        await site.start()
-        log.info("Dashboard listening on http://%s:%s", self.host, self.port)
         try:
+            await runner.setup()
+            site = web.TCPSite(runner, self.host, self.port)
+            await site.start()
+            log.info("Dashboard listening on http://%s:%s", self.host, self.port)
             saved_token = self._read_saved_token()
             if saved_token:
                 try:
@@ -718,6 +718,8 @@ class Dashboard:
                     log.exception("Automatic Discord bot connection failed")
             await asyncio.Event().wait()
         finally:
-            if self.bot_task and not self.bot_task.done():
-                await self.disconnect(None)
-            await runner.cleanup()
+            try:
+                if self.bot_task and not self.bot_task.done():
+                    await self.disconnect(None)
+            finally:
+                await runner.cleanup()
