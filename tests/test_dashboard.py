@@ -313,6 +313,28 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_disconnect_cancels_bot_task_when_client_close_fails(self):
+        class FakeBot:
+            def is_closed(self):
+                return False
+            async def close(self):
+                raise OSError("gateway close failed")
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+        dashboard.bot = FakeBot()
+
+        async def scenario():
+            async def wait_forever():
+                await asyncio.Event().wait()
+            dashboard.bot_task = asyncio.create_task(wait_forever())
+            await dashboard._disconnect_bot_locked()
+            self.assertTrue(dashboard.bot_task.done())
+            self.assertTrue(dashboard.bot_task.cancelled())
+            self.assertTrue(dashboard.bot_was_closed)
+            self.assertIsNone(dashboard.started_at)
+
+        asyncio.run(scenario())
+
     def test_disconnect_closes_client_after_bot_task_already_exited(self):
         class FakeBot:
             def __init__(self):
