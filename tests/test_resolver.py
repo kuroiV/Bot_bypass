@@ -370,11 +370,11 @@ class ResolverRetryTests(unittest.IsolatedAsyncioTestCase):
                 return Response()
 
         session = Session()
-        with patch("resolver.aiohttp.ClientSession", return_value=session), \\
-             patch("resolver.aiohttp.TCPConnector"), \\
-             patch("resolver.aiohttp.ClientTimeout"), \\
-             patch("resolver.asyncio.sleep", new_callable=AsyncMock) as sleep:
-            result = await LinkResolver(max_retries=1).resolve("https://bit.ly/example")
+        with patch("resolver.aiohttp.ClientSession", return_value=session):
+            with patch("resolver.aiohttp.TCPConnector"):
+                with patch("resolver.aiohttp.ClientTimeout"):
+                    with patch("resolver.asyncio.sleep", new_callable=AsyncMock) as sleep:
+                        result = await LinkResolver(max_retries=1).resolve("https://bit.ly/example")
 
         self.assertEqual(result.status, "RESOLVED")
         self.assertEqual(session.calls, 2)
