@@ -203,6 +203,40 @@ class ResolverConfigTests(unittest.TestCase):
 
 
 class ResolverRetryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_http_connector_uses_public_only_dns_resolution(self):
+        from unittest.mock import patch
+        from resolver import PublicOnlyResolver
+
+        class Response:
+            status = 200
+            headers = {"Content-Type": "text/plain"}
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+        class Session:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            def get(self, *args, **kwargs):
+                return Response()
+
+        with patch("resolver.aiohttp.ClientSession", return_value=Session()), \
+             patch("resolver.aiohttp.TCPConnector") as connector, \
+             patch("resolver.aiohttp.ClientTimeout"):
+            result = await LinkResolver().resolve("https://bit.ly/example")
+
+        self.assertEqual(result.status, "RESOLVED")
+        kwargs = connector.call_args.kwargs
+        self.assertIsInstance(kwargs["resolver"], PublicOnlyResolver)
+        self.assertFalse(kwargs["use_dns_cache"])
+
     async def test_retries_503_then_resolves(self):
         from unittest.mock import patch, AsyncMock
         from resolver import Resolution
