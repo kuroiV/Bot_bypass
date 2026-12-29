@@ -193,6 +193,21 @@ class Dashboard:
         except (ValueError, TypeError, UnicodeEncodeError) as exc:
             raise web.HTTPServiceUnavailable(text="TOKEN_ENCRYPTION_KEY is invalid.") from exc
 
+    def _request_client_key(self, request) -> str:
+        peer_value = request.remote or "unknown"
+        try:
+            peer = ipaddress.ip_address(peer_value)
+        except ValueError:
+            return peer_value
+        forwarded_proto = request.headers.get("X-Forwarded-Proto", "").split(",", 1)[0].strip().lower()
+        if peer in self.trusted_proxy_ips and forwarded_proto == "https":
+            forwarded_for = request.headers.get("X-Forwarded-For", "").split(",", 1)[0].strip()
+            try:
+                return str(ipaddress.ip_address(forwarded_for))
+            except ValueError:
+                pass
+        return str(peer)
+
     def _is_trusted_https_proxy(self, request) -> bool:
         if not self.remote_binding:
             return True
