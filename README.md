@@ -42,7 +42,7 @@ A Discord slash-command bot with a secure web dashboard for resolving supported 
 - **Monitoring:** gateway state, active resolver requests, provider health, and filtered runtime events.
 - **Bypass Settings:** adjust resolver and rate-limit settings; manage user and server access lists.
 - **Commands / Servers:** inspect registered commands and connected guilds.
-- **History & Logs:** search resolution history, export CSV, and clear history.
+- **History & Logs:** search and export the 100 most recent resolution records, or clear history.
 - **Security:** inspect the admin audit trail and export audit events.
 - **System:** inspect runtime information.
 - **Configuration backup:** export and restore supported settings without exporting secrets.
