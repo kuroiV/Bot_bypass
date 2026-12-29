@@ -287,12 +287,16 @@ For a useful bug report, include the operating system, Python version, the relev
 
 The GitHub Actions workflow runs the automated test suite on Python 3.12 and 3.14, checks installed dependency consistency with `pip check`, audits installed packages with `pip-audit`, runs Ruff correctness checks and Bandit security analysis against production modules, and compiles the Python source.
 
-Run the tests locally with:
+Install the pinned development tools and run the same checks locally with:
 
 ```bash
+python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -v
 python -m compileall -q .
 python -m pip check
+pip-audit --strict
+ruff check --select E4,E7,E9,F .
+bandit -l access_control.py dashboard.py main.py rate_limit.py request_admission.py request_monitor.py resolver.py runtime_config.py storage.py
 ```
 
 ## License
