@@ -212,35 +212,45 @@ class LinkResolver:
                     redirected = False
                     for attempt in range(self.max_retries + 1):
                         retry_delay = None
-                        async with session.get(
-                            current, allow_redirects=False, ssl=True
-                        ) as response:
-                            if (response.status in self.RETRYABLE_STATUSES
-                                    and attempt < self.max_retries):
-                                retry_delay = self._retry_delay(response, attempt)
-                            elif response.status in {301, 302, 303, 307, 308}:
-                                location = response.headers.get("Location")
-                                if not location:
-                                    final_status = "REDIRECT_WITHOUT_LOCATION"
+                        try:
+                            async with session.get(
+                                current, allow_redirects=False, ssl=True
+                            ) as response:
+                                if (response.status in self.RETRYABLE_STATUSES
+                                        and attempt < self.max_retries):
+                                    retry_delay = self._retry_delay(response, attempt)
+                                elif response.status in {301, 302, 303, 307, 308}:
+                                    location = response.headers.get("Location")
+                                    if not location:
+                                        final_status = "REDIRECT_WITHOUT_LOCATION"
+                                        break
+                                    current = urljoin(current, location)
+                                    redirected = True
                                     break
-                                current = urljoin(current, location)
-                                redirected = True
-                                break
-                            else:
-                                content_type = response.headers.get("Content-Type", "").lower()
-                                if "text/html" in content_type:
-                                    body = await self._read_limited(response)
-                                    next_url, gate = inspect_html(body, current)
-                                    if gate:
-                                        final_status = gate
-                                        break
-                                    if next_url:
-                                        current = next_url
-                                        redirected = True
-                                        break
-                                if response.status >= 400:
-                                    final_status = "HTTP_" + str(response.status)
-                                break
+                                else:
+                                    content_type = response.headers.get("Content-Type", "").lower()
+                                    if "text/html" in content_type:
+                                        body = await self._read_limited(response)
+                                        next_url, gate = inspect_html(body, current)
+                                        if gate:
+                                            final_status = gate
+                                            break
+                                        if next_url:
+                                            current = next_url
+                                            redirected = True
+                                            break
+                                    if response.status >= 400:
+                                        final_status = "HTTP_" + str(response.status)
+                                    break
+                        except (asyncio.TimeoutError, aiohttp.ServerDisconnectedError,
+                                aiohttp.ClientPayloadError) as exc:
+                            if attempt >= self.max_retries:
+                                if isinstance(exc, asyncio.TimeoutError):
+                                    raise ResolverError("Request timed out after retries") from exc
+                                raise ResolverError(
+                                    "Network request failed after retries: " + type(exc).__name__
+                                ) from exc
+                            retry_delay = min(1.5, 0.25 * (2 ** attempt))
                         if retry_delay is not None:
                             await asyncio.sleep(retry_delay)
                     else:
