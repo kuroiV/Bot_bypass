@@ -101,6 +101,7 @@ python -m pip install -r requirements.txt
 
 ```bash
 cp .env.example .env
+chmod 600 .env
 ```
 
 Generate a strong dashboard password and a Fernet encryption key:
@@ -223,6 +224,7 @@ source .venv/bin/activate
 python -m pip install --upgrade pip setuptools wheel
 python -m pip install -r requirements.txt
 cp .env.example .env
+chmod 600 .env
 ```
 
 Edit `.env` and set the two secrets described in [Quick start](#3-configure-secrets). Start the service:
