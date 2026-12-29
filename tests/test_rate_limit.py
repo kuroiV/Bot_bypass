@@ -86,6 +86,10 @@ class SlidingWindowRateLimiterTests(unittest.TestCase):
             limiter.configure(101, 60)
         with self.assertRaises(ValueError):
             limiter.configure(5, 2)
+        for limit, window in ((1.5, 60), (True, 60), (5, 5.5), (5, False), ("5", 60)):
+            with self.subTest(limit=limit, window=window):
+                with self.assertRaises(ValueError):
+                    limiter.configure(limit, window)
 
     def test_invalid_configuration(self):
         invalid = (
