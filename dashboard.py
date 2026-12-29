@@ -447,15 +447,24 @@ class Dashboard:
     async def _disconnect_bot_locked(self):
         if self.bot_task and not self.bot_task.done():
             self.bot_was_closed = True
+            close_failed = False
             if not self.bot.is_closed():
-                await self.bot.close()
-            try:
-                await asyncio.wait_for(self.bot_task, timeout=10)
-            except asyncio.TimeoutError:
+                try:
+                    await asyncio.wait_for(self.bot.close(), timeout=10)
+                except Exception:
+                    close_failed = True
+                    log.exception("Could not close Discord client; cancelling bot task")
+            if close_failed:
                 self.bot_task.cancel()
                 await asyncio.gather(self.bot_task, return_exceptions=True)
-            except Exception:
-                pass
+            else:
+                try:
+                    await asyncio.wait_for(self.bot_task, timeout=10)
+                except asyncio.TimeoutError:
+                    self.bot_task.cancel()
+                    await asyncio.gather(self.bot_task, return_exceptions=True)
+                except Exception:
+                    pass
             self.bot_was_closed = True
             self.started_at = None
             log.info("Discord bot disconnected from dashboard")
@@ -466,7 +475,7 @@ class Dashboard:
             if not self.bot.is_closed():
                 self.bot_was_closed = True
                 try:
-                    await self.bot.close()
+                    await asyncio.wait_for(self.bot.close(), timeout=10)
                 except Exception:
                     log.exception("Could not close Discord client after bot task exit")
 
