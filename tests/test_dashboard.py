@@ -635,12 +635,12 @@ class DashboardSecurityTests(unittest.TestCase):
         with patch.dict(os.environ, env, clear=False):
             dashboard = Dashboard(Dummy(), Dummy())
 
-        credential = base64.b64encode(
-            b"admin:a-long-test-password"
-        ).decode()
-
         class Request:
-            def __init__(self, remote, forwarded_proto, forwarded_for="203.0.113.10", password="a-long-test-password"):
+            def __init__(
+                self, remote, forwarded_proto,
+                forwarded_for="203.0.113.10",
+                password="a-long-test-password",
+            ):
                 self.remote = remote
                 self.headers = {
                     "Authorization": "Basic " + base64.b64encode(
