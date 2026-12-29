@@ -706,14 +706,22 @@ class DashboardSecurityTests(unittest.TestCase):
 
         async def scenario():
             credential = base64.b64encode(b"admin:wrong-password").decode()
-            request = make_mocked_request(
-                "GET", "/",
-                headers={
-                    "Authorization": "Basic " + credential,
-                    "X-Forwarded-Proto": "https",
-                    "X-Forwarded-For": "198.51.100.42",
-                },
-            )
+            class Request:
+                remote = "127.0.0.1"
+                method = "GET"
+                host = "dashboard.example"
+
+                def __init__(self):
+                    self.headers = {
+                        "Authorization": "Basic " + credential,
+                        "X-Forwarded-Proto": "https",
+                        "X-Forwarded-For": "198.51.100.42",
+                    }
+
+                def __setitem__(self, key, value):
+                    setattr(self, key, value)
+
+            request = Request()
 
             async def handler(_request):
                 self.fail("Invalid credentials must not reach the handler")
