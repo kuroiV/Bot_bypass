@@ -13,7 +13,9 @@ class BypassCommandTests(unittest.IsolatedAsyncioTestCase):
         return SimpleNamespace(
             user=SimpleNamespace(id=123456789012345678),
             guild_id=234567890123456789,
-            response=SimpleNamespace(defer=AsyncMock()),
+            response=SimpleNamespace(
+                defer=AsyncMock(), send_message=AsyncMock()
+            ),
             followup=SimpleNamespace(send=AsyncMock()),
         )
 
