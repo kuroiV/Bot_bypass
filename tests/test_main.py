@@ -1,0 +1,128 @@
+import asyncio
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+
+import main
+from request_admission import RequestAdmission
+from resolver import ResolverError
+
+
+class BypassCommandTests(unittest.IsolatedAsyncioTestCase):
+    def make_interaction(self):
+        return SimpleNamespace(
+            user=SimpleNamespace(id=123456789012345678),
+            guild_id=234567890123456789,
+            response=SimpleNamespace(defer=AsyncMock()),
+            followup=SimpleNamespace(send=AsyncMock()),
+        )
+
+    def patch_command_dependencies(self, *, admission, resolver, store, monitor):
+        return (
+            patch.object(main, "resolve_admission", admission),
+            patch.object(main, "resolve_slots", asyncio.Semaphore(1)),
+            patch.object(main, "resolver", resolver),
+            patch.object(main, "store", store),
+            patch.object(main, "request_monitor", monitor),
+            patch.object(
+                main, "access_policy",
+                SimpleNamespace(decision=Mock(return_value="NORMAL")),
+            ),
+            patch.object(
+                main, "bypass_limiter",
+                SimpleNamespace(check=Mock(return_value=(True, 0))),
+            ),
+        )
+
+    async def test_busy_admission_rejects_without_starting_resolution(self):
+        admission = RequestAdmission(1)
+        self.assertTrue(await admission.try_acquire())
+        resolver = SimpleNamespace(resolve=AsyncMock())
+        store = SimpleNamespace(add_resolution=AsyncMock())
+        monitor = SimpleNamespace(start=Mock(), finish=Mock())
+        interaction = self.make_interaction()
+
+        with patch.multiple(
+            main,
+            resolve_admission=admission,
+            resolver=resolver,
+            store=store,
+            request_monitor=monitor,
+            access_policy=SimpleNamespace(decision=Mock(return_value="NORMAL")),
+            bypass_limiter=SimpleNamespace(check=Mock(return_value=(True, 0))),
+        ):
+            await main.bypass.callback(interaction, "https://bit.ly/example")
+
+        interaction.response.defer.assert_awaited_once()
+        interaction.followup.send.assert_awaited_once()
+        self.assertIn("capacity is full", interaction.followup.send.await_args.args[0])
+        resolver.resolve.assert_not_awaited()
+        store.add_resolution.assert_not_awaited()
+        monitor.start.assert_not_called()
+        admission.release()
+
+    async def test_successful_resolution_releases_admission(self):
+        result = SimpleNamespace(
+            status="RESOLVED",
+            original_url="https://bit.ly/example",
+            destination_url="https://example.com/final",
+            provider="Bitly",
+            chain=["https://bit.ly/example", "https://example.com/final"],
+            delta_flow=None,
+        )
+        resolver = SimpleNamespace(resolve=AsyncMock(return_value=result))
+        store = SimpleNamespace(add_resolution=AsyncMock())
+        monitor = SimpleNamespace(start=Mock(return_value="request-1"), finish=Mock())
+        admission = RequestAdmission(1)
+        interaction = self.make_interaction()
+
+        with patch.multiple(
+            main,
+            resolve_admission=admission,
+            resolve_slots=asyncio.Semaphore(1),
+            resolver=resolver,
+            store=store,
+            request_monitor=monitor,
+            access_policy=SimpleNamespace(decision=Mock(return_value="NORMAL")),
+            bypass_limiter=SimpleNamespace(check=Mock(return_value=(True, 0))),
+        ):
+            await main.bypass.callback(interaction, "https://bit.ly/example")
+
+        resolver.resolve.assert_awaited_once_with("https://bit.ly/example")
+        store.add_resolution.assert_awaited_once()
+        monitor.start.assert_called_once_with("https://bit.ly/example")
+        monitor.finish.assert_called_once_with("request-1")
+        interaction.followup.send.assert_awaited_once()
+        self.assertTrue(await admission.try_acquire())
+        admission.release()
+
+    async def test_resolver_error_still_releases_admission_and_monitor(self):
+        resolver = SimpleNamespace(
+            resolve=AsyncMock(side_effect=ResolverError("safe failure"))
+        )
+        store = SimpleNamespace(add_resolution=AsyncMock())
+        monitor = SimpleNamespace(start=Mock(return_value="request-2"), finish=Mock())
+        admission = RequestAdmission(1)
+        interaction = self.make_interaction()
+
+        with patch.multiple(
+            main,
+            resolve_admission=admission,
+            resolve_slots=asyncio.Semaphore(1),
+            resolver=resolver,
+            store=store,
+            request_monitor=monitor,
+            access_policy=SimpleNamespace(decision=Mock(return_value="NORMAL")),
+            bypass_limiter=SimpleNamespace(check=Mock(return_value=(True, 0))),
+        ):
+            await main.bypass.callback(interaction, "https://bit.ly/example")
+
+        store.add_resolution.assert_not_awaited()
+        monitor.finish.assert_called_once_with("request-2")
+        interaction.followup.send.assert_awaited_once()
+        self.assertTrue(await admission.try_acquire())
+        admission.release()
+
+
+if __name__ == "__main__":
+    unittest.main()
