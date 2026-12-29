@@ -15,6 +15,10 @@ class Store:
 
     def _connect(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        if os.name == "posix":
+            # Create new databases privately before SQLite opens the path.
+            fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
+            os.close(fd)
         db = sqlite3.connect(self.path, timeout=10)
         db.row_factory = sqlite3.Row
         try:
