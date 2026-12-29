@@ -227,48 +227,69 @@ class Dashboard:
         response = None
         client_key = request.remote or "unknown"
         now = time.monotonic()
-        self._prune_auth_failures(now)
-        if client_key in self.auth_failures or len(self.auth_failures) < 2048:
-            self.auth_last_seen[client_key] = now
-        attempts, locked_until = self.auth_failures.get(client_key, (0, 0.0))
-        if locked_until > now:
-            response = web.Response(status=429, text="Too many login attempts. Try again later.", headers={"Retry-After": str(max(1, int(locked_until - now)))})
-        elif (len(self.password) < 16
-              or self.password.startswith("change-this")):
+        if not self._is_trusted_https_proxy(request):
             response = web.Response(
-                status=503,
-                text="Set a DASHBOARD_PASSWORD with at least 16 characters in .env.",
+                status=403,
+                text="Remote dashboard access requires HTTPS through a configured trusted proxy.",
             )
-        else:
-            header = request.headers.get("Authorization", "")
-            try:
-                scheme, encoded = header.split(" ", 1)
-                decoded = base64.b64decode(encoded, validate=True).decode("utf-8")
-                username, supplied = decoded.split(":", 1)
-                username = username.strip()[:64] or "dashboard-admin"
-            except (ValueError, UnicodeDecodeError):
-                scheme, supplied = "", ""
-
-            if scheme.lower() != "basic" or not hmac.compare_digest(supplied, self.password):
-                attempts += 1
-                if attempts >= self.auth_max_attempts:
-                    locked_until = now + self.auth_lockout_seconds
-                    attempts = 0
-                    log.warning("Dashboard login temporarily locked for client %s", client_key)
-                if client_key in self.auth_failures or len(self.auth_failures) < 2048:
-                    self.auth_failures[client_key] = (attempts, locked_until)
-                else:
-                    # Fail closed when the bounded lockout table is saturated.
-                    locked_until = now + self.auth_lockout_seconds
+        if response is None:
+            self._prune_auth_failures(now)
+            if client_key in self.auth_failures or len(self.auth_failures) < 2048:
+                self.auth_last_seen[client_key] = now
+            attempts, locked_until = self.auth_failures.get(client_key, (0, 0.0))
+            if locked_until > now:
                 response = web.Response(
-                    status=429 if locked_until > now else 401,
-                    text="Too many login attempts. Try again later." if locked_until > now else "Unauthorized",
-                    headers={"WWW-Authenticate": 'Basic realm="Bot Bypass Dashboard"', **({"Retry-After": str(self.auth_lockout_seconds)} if locked_until > now else {})},
+                    status=429,
+                    text="Too many login attempts. Try again later.",
+                    headers={"Retry-After": str(max(1, int(locked_until - now)))},
+                )
+            elif (len(self.password) < 16
+                  or self.password.startswith("change-this")):
+                response = web.Response(
+                    status=503,
+                    text="Set a DASHBOARD_PASSWORD with at least 16 characters in .env.",
                 )
             else:
-                self.auth_failures.pop(client_key, None)
-                self.auth_last_seen.pop(client_key, None)
-                request["dashboard_actor"] = username
+                header = request.headers.get("Authorization", "")
+                try:
+                    scheme, encoded = header.split(" ", 1)
+                    decoded = base64.b64decode(encoded, validate=True).decode("utf-8")
+                    username, supplied = decoded.split(":", 1)
+                    username = username.strip()[:64] or "dashboard-admin"
+                except (ValueError, UnicodeDecodeError):
+                    scheme, supplied = "", ""
+
+                if scheme.lower() != "basic" or not hmac.compare_digest(supplied, self.password):
+                    attempts += 1
+                    if attempts >= self.auth_max_attempts:
+                        locked_until = now + self.auth_lockout_seconds
+                        attempts = 0
+                        log.warning(
+                            "Dashboard login temporarily locked for client %s", client_key
+                        )
+                    if client_key in self.auth_failures or len(self.auth_failures) < 2048:
+                        self.auth_failures[client_key] = (attempts, locked_until)
+                    else:
+                        # Fail closed when the bounded lockout table is saturated.
+                        locked_until = now + self.auth_lockout_seconds
+                    response = web.Response(
+                        status=429 if locked_until > now else 401,
+                        text=(
+                            "Too many login attempts. Try again later."
+                            if locked_until > now else "Unauthorized"
+                        ),
+                        headers={
+                            "WWW-Authenticate": 'Basic realm="Bot Bypass Dashboard"',
+                            **(
+                                {"Retry-After": str(self.auth_lockout_seconds)}
+                                if locked_until > now else {}
+                            ),
+                        },
+                    )
+                else:
+                    self.auth_failures.pop(client_key, None)
+                    self.auth_last_seen.pop(client_key, None)
+                    request["dashboard_actor"] = username
 
         # State-changing dashboard requests must prove same-origin intent.
         # Missing Origin is accepted only when Fetch Metadata explicitly says
