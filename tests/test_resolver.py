@@ -18,6 +18,16 @@ class URLValidationTests(unittest.TestCase):
         with self.assertRaises(ResolverError):
             normalize_url("http://127.0.0.1/")
 
+    def test_rejects_non_public_ipv6_literals(self):
+        for url in (
+            "http://[::1]/",
+            "http://[fe80::1]/",
+            "http://[::ffff:127.0.0.1]/",
+        ):
+            with self.subTest(url=url):
+                with self.assertRaises(ResolverError):
+                    normalize_url(url)
+
     def test_rejects_credentials(self):
         with self.assertRaises(ResolverError):
             normalize_url("https://name:secret@bit.ly/path")
