@@ -56,6 +56,15 @@ class StoreDashboardTests(unittest.TestCase):
 
             asyncio.run(scenario())
 
+    def test_database_file_is_private_on_posix(self):
+        import os
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "private.sqlite3"
+            store = Store(str(path))
+            asyncio.run(store.initialize())
+            if os.name == "posix":
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
     def test_initialize_passes_sqlite_integrity_check_for_valid_database(self):
         with tempfile.TemporaryDirectory() as directory:
             store = Store(str(Path(directory) / "valid.sqlite3"))
