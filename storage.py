@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import closing
 import os
 import sqlite3
 from pathlib import Path
@@ -24,7 +25,7 @@ class Store:
             await asyncio.to_thread(self._initialize_sync)
 
     def _initialize_sync(self):
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             integrity = db.execute("PRAGMA quick_check").fetchone()
             if integrity is None or integrity[0] != "ok":
                 detail = integrity[0] if integrity else "no result"
@@ -125,7 +126,7 @@ class Store:
             await asyncio.to_thread(self._add_sync, values)
 
     def _add_sync(self, values):
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute("""
                 INSERT INTO resolutions(
                     user_id, guild_id, original_url, destination_url,
@@ -143,7 +144,7 @@ class Store:
             return await asyncio.to_thread(self._history_sync, str(user_id), limit)
 
     def _history_sync(self, user_id, limit):
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             rows = db.execute("""
                 SELECT original_url, destination_url, provider, status,
                        redirect_count, duration_ms, created_at
@@ -158,7 +159,7 @@ class Store:
             return await asyncio.to_thread(self._stats_sync, guild_id)
 
     def _stats_sync(self, guild_id=None):
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             scoped = guild_id is not None
             where = " WHERE guild_id = ?" if scoped else ""
             params = (str(guild_id),) if scoped else ()
@@ -233,7 +234,7 @@ class Store:
             return await asyncio.to_thread(self._recent_history_sync, limit)
 
     def _recent_history_sync(self, limit):
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             rows = db.execute("""
                 SELECT original_url, destination_url, provider, status,
                        redirect_count, duration_ms, created_at
@@ -246,7 +247,7 @@ class Store:
             await asyncio.to_thread(self._clear_history_sync)
 
     def _clear_history_sync(self):
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute("DELETE FROM resolutions")
             db.execute("UPDATE counters SET value = 0 WHERE name = 'total_resolutions'")
 
@@ -256,7 +257,7 @@ class Store:
             return await asyncio.to_thread(self._get_settings_sync)
 
     def _get_settings_sync(self):
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             rows = db.execute("SELECT name, value FROM app_settings").fetchall()
             return {row["name"]: row["value"] for row in rows}
 
@@ -266,7 +267,7 @@ class Store:
             await asyncio.to_thread(self._set_settings_sync, clean)
 
     def _set_settings_sync(self, values):
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.executemany(
                 "INSERT INTO app_settings(name, value) VALUES (?, ?) "
                 "ON CONFLICT(name) DO UPDATE SET value=excluded.value",
@@ -280,7 +281,7 @@ class Store:
             await asyncio.to_thread(self._add_audit_event_sync, values)
 
     def _add_audit_event_sync(self, values):
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute(
                 "INSERT INTO audit_events(actor, action, target, details) VALUES (?, ?, ?, ?)",
                 values,
@@ -296,7 +297,7 @@ class Store:
             return await asyncio.to_thread(self._recent_audit_events_sync, limit)
 
     def _recent_audit_events_sync(self, limit):
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             rows = db.execute("""
                 SELECT actor, action, target, details, created_at
                 FROM audit_events ORDER BY id DESC LIMIT ?
