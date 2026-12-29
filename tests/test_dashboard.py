@@ -639,6 +639,20 @@ class DashboardSecurityTests(unittest.TestCase):
             b"admin:a-long-test-password"
         ).decode()
 
+        class Request:
+            def __init__(self, remote, forwarded_proto):
+                self.remote = remote
+                self.headers = {
+                    "Authorization": "Basic " + credential,
+                    "X-Forwarded-Proto": forwarded_proto,
+                }
+                self.method = "GET"
+                self.host = "dashboard.example"
+                self.state = {}
+
+            def __setitem__(self, key, value):
+                self.state[key] = value
+
         async def scenario():
             from aiohttp import web
 
@@ -649,28 +663,15 @@ class DashboardSecurityTests(unittest.TestCase):
                 ("10.0.0.3", "https"),
                 ("10.0.0.2", "http"),
             ):
-                request = make_mocked_request(
-                    "GET", "/",
-                    headers={
-                        "Authorization": "Basic " + credential,
-                        "X-Forwarded-Proto": forwarded_proto,
-                    },
-                    remote=remote,
-                )
-                response = await dashboard.auth_middleware(
-                    request,
-                    lambda _request: self.fail("Untrusted proxy request reached handler"),
-                )
+                request = Request(remote, forwarded_proto)
+
+                async def rejected_handler(_request):
+                    self.fail("Untrusted proxy request reached handler")
+
+                response = await dashboard.auth_middleware(request, rejected_handler)
                 self.assertEqual(response.status, 403)
 
-            trusted_request = make_mocked_request(
-                "GET", "/",
-                headers={
-                    "Authorization": "Basic " + credential,
-                    "X-Forwarded-Proto": "https",
-                },
-                remote="10.0.0.2",
-            )
+            trusted_request = Request("10.0.0.2", "https")
             response = await dashboard.auth_middleware(trusted_request, handler)
             self.assertEqual(response.status, 200)
 
