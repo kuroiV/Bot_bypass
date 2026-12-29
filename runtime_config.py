@@ -2,6 +2,30 @@
 from __future__ import annotations
 
 import math
+import os
+
+
+def parse_env_int(name: str, default: int) -> int:
+    """Parse an integer environment setting with a concise startup error."""
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        return int(raw)
+    except (TypeError, ValueError) as exc:
+        raise SystemExit(f"Invalid {name}: expected an integer, got {raw!r}") from exc
+
+
+def parse_env_float(name: str, default: float) -> float:
+    """Parse a numeric environment setting with a concise startup error."""
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        return float(raw)
+    except (TypeError, ValueError) as exc:
+        raise SystemExit(f"Invalid {name}: expected a number, got {raw!r}") from exc
+
 
 
 def validate_runtime_config(*, timeout: float, max_redirects: int,
