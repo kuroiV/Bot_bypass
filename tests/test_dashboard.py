@@ -866,6 +866,10 @@ class DashboardSecurityTests(unittest.TestCase):
 
         dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
         dashboard.store = StoreWithSettings()
+        from resolver import LinkResolver
+        from rate_limit import SlidingWindowRateLimiter
+        dashboard.resolver = LinkResolver(timeout=17, max_redirects=8)
+        dashboard.rate_limiter = SlidingWindowRateLimiter(9, 90)
 
         async def scenario():
             response = await dashboard.export_config(
