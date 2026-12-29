@@ -244,7 +244,7 @@ class LinkResolver:
                                     if response.status >= 400:
                                         final_status = "HTTP_" + str(response.status)
                                     break
-                        except (asyncio.TimeoutError, aiohttp.ServerDisconnectedError,
+                        except (asyncio.TimeoutError, aiohttp.ClientConnectionError,
                                 aiohttp.ClientPayloadError) as exc:
                             if attempt >= self.max_retries:
                                 if isinstance(exc, asyncio.TimeoutError):
