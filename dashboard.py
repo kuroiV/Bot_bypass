@@ -708,7 +708,7 @@ class Dashboard:
             return None
 
     async def run(self):
-        app = web.Application(middlewares=[self.auth_middleware], client_max_size=16 * 1024)
+        app = web.Application(middlewares=[self.auth_middleware], client_max_size=256 * 1024)
         app.router.add_get("/", self.index)
         app.router.add_get("/api/status", self.status)
         app.router.add_post("/api/settings", self.update_settings)
