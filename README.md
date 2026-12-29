@@ -188,6 +188,7 @@ Copy `.env.example` to `.env`. The main settings are:
 | `DASHBOARD_HOST` | `127.0.0.1` | Dashboard bind address |
 | `DASHBOARD_PORT` | `8080` | Dashboard port (1–65535) |
 | `DASHBOARD_ALLOW_REMOTE` | `false` | Explicit opt-in for non-loopback binding |
+| `DASHBOARD_TRUSTED_PROXY_IPS` | `127.0.0.1,::1` | Proxy peer IPs permitted for remote dashboard requests |
 | `DASHBOARD_PASSWORD` | placeholder | Dashboard password; set a unique value of at least 16 characters |
 | `TOKEN_ENCRYPTION_KEY` | placeholder | Fernet key used to encrypt the saved bot token |
 | `BOT_TOKEN_FILE` | `data/discord-token.enc` | Location of the encrypted bot token |
@@ -251,7 +252,7 @@ If a native dependency fails to build, update Termux and confirm the build packa
 ## Security notes
 
 - The dashboard binds to `127.0.0.1` by default.
-- Remote binding requires `DASHBOARD_ALLOW_REMOTE=true`. Only enable it behind a trusted HTTPS reverse proxy; this application does not terminate TLS itself.
+- Remote binding requires `DASHBOARD_ALLOW_REMOTE=true`, a peer IP listed in `DASHBOARD_TRUSTED_PROXY_IPS`, and `X-Forwarded-Proto: https`. The reverse proxy must overwrite that header; this application does not terminate TLS itself.
 - Do not expose the dashboard directly to the public internet.
 - Dashboard authentication uses HTTP Basic authentication, requires a password of at least 16 characters, and temporarily locks out a client after repeated failed attempts.
 - State-changing dashboard requests enforce same-origin protections. Security headers are applied to dashboard responses.
