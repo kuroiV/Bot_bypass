@@ -182,7 +182,9 @@ class LinkResolver:
         async for chunk in response.content.iter_chunked(8192):
             total += len(chunk)
             if total > self.max_body_bytes:
-                break
+                raise ResolverError(
+                    f"Response body exceeds the {self.max_body_bytes}-byte inspection limit"
+                )
             chunks.append(chunk)
         return b"".join(chunks)
 
