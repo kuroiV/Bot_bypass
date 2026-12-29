@@ -157,6 +157,7 @@ class LinkResolver:
     """Resolve public HTTP redirects with bounded work and strict URL checks."""
 
     RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
+    MAX_TOTAL_SECONDS = 120
 
     def __init__(self, timeout: float = 12, max_redirects: int = 10,
                  max_body_bytes: int = 512 * 1024, max_retries: int = 2):
@@ -193,6 +194,16 @@ class LinkResolver:
         return b"".join(chunks)
 
     async def resolve(self, raw_url: str) -> Resolution:
+        try:
+            return await asyncio.wait_for(
+                self._resolve(raw_url), timeout=self.MAX_TOTAL_SECONDS
+            )
+        except asyncio.TimeoutError as exc:
+            raise ResolverError(
+                f"Resolution exceeded the {self.MAX_TOTAL_SECONDS}-second total time limit"
+            ) from exc
+
+    async def _resolve(self, raw_url: str) -> Resolution:
         original = normalize_url(raw_url)
         current = original
         chain: list[str] = []
