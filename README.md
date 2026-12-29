@@ -238,6 +238,7 @@ If a native dependency fails to build, update Termux and confirm the build packa
 ## Data and backups
 
 - SQLite stores resolution history, dashboard settings, and audit events.
+- On POSIX systems, the SQLite database and existing WAL/SHM sidecar files are restricted to owner-only permissions (`0600`).
 - The saved Discord token is encrypted separately in `BOT_TOKEN_FILE`.
 - Configuration export intentionally excludes the Discord token, dashboard password, and encryption key.
 - Use the dashboard's configuration backup feature for supported settings.
