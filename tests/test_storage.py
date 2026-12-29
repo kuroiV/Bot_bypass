@@ -193,6 +193,30 @@ class StoreDashboardTests(unittest.TestCase):
 
             asyncio.run(scenario())
 
+    def test_concurrent_writes_preserve_every_resolution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(str(Path(directory) / "concurrent.sqlite3"))
+
+            async def scenario():
+                await store.initialize()
+                await asyncio.gather(*(
+                    store.add_resolution(
+                        user_id=index,
+                        guild_id=777,
+                        original_url=f"https://short.example/{index}",
+                        destination_url=f"https://example.com/{index}",
+                        provider="ConcurrentTest",
+                        status="RESOLVED",
+                        redirect_count=1,
+                        duration_ms=index,
+                    )
+                    for index in range(40)
+                ))
+                self.assertEqual((await store.stats(guild_id=777))["total"], 40)
+                self.assertEqual(len(await store.recent_history(limit=100)), 40)
+
+            asyncio.run(scenario())
+
     def test_recent_history_and_clear(self):
         with tempfile.TemporaryDirectory() as directory:
             store = Store(str(Path(directory) / "test.sqlite3"))
