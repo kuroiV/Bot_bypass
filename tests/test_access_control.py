@@ -36,6 +36,16 @@ class AccessPolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             AccessPolicy(whitelist_users=[str(10**16 + n) for n in range(501)])
 
+    def test_failed_reconfiguration_preserves_previous_policy(self):
+        policy = AccessPolicy(whitelist_users=["12345678901234567"])
+        before = policy.snapshot()
+        with self.assertRaises(ValueError):
+            policy.configure(
+                whitelist_users=["22345678901234567"],
+                blacklist_users=["invalid-id"],
+            )
+        self.assertEqual(policy.snapshot(), before)
+
     def test_comma_and_newline_separated_ids(self):
         policy = AccessPolicy(whitelist_users="12345678901234567,\n22345678901234567")
         self.assertEqual(len(policy.whitelist_users), 2)
