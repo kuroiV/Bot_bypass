@@ -640,11 +640,14 @@ class DashboardSecurityTests(unittest.TestCase):
         ).decode()
 
         class Request:
-            def __init__(self, remote, forwarded_proto):
+            def __init__(self, remote, forwarded_proto, forwarded_for="203.0.113.10", password="a-long-test-password"):
                 self.remote = remote
                 self.headers = {
-                    "Authorization": "Basic " + credential,
+                    "Authorization": "Basic " + base64.b64encode(
+                        ("admin:" + password).encode()
+                    ).decode(),
                     "X-Forwarded-Proto": forwarded_proto,
+                    "X-Forwarded-For": forwarded_for,
                 }
                 self.method = "GET"
                 self.host = "dashboard.example"
@@ -674,6 +677,25 @@ class DashboardSecurityTests(unittest.TestCase):
             trusted_request = Request("10.0.0.2", "https")
             response = await dashboard.auth_middleware(trusted_request, handler)
             self.assertEqual(response.status, 200)
+
+            missing_forwarded_ip = Request("10.0.0.2", "https")
+            missing_forwarded_ip.headers.pop("X-Forwarded-For")
+            response = await dashboard.auth_middleware(
+                missing_forwarded_ip, rejected_handler
+            )
+            self.assertEqual(response.status, 403)
+
+            bad_credentials = Request(
+                "10.0.0.2", "https",
+                forwarded_for="198.51.100.23",
+                password="wrong-password",
+            )
+            response = await dashboard.auth_middleware(
+                bad_credentials, rejected_handler
+            )
+            self.assertEqual(response.status, 401)
+            self.assertIn("198.51.100.23", dashboard.auth_failures)
+            self.assertNotIn("10.0.0.2", dashboard.auth_failures)
 
         asyncio.run(scenario())
 
