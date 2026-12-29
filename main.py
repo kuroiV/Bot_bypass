@@ -18,7 +18,7 @@ from storage import Store
 from rate_limit import SlidingWindowRateLimiter
 from request_monitor import RequestMonitor
 from access_control import AccessPolicy
-from runtime_config import validate_runtime_config
+from runtime_config import parse_env_float, parse_env_int, validate_runtime_config
 
 load_dotenv()
 logging.basicConfig(
@@ -28,12 +28,12 @@ logging.basicConfig(
 log = logging.getLogger("cancer666")
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", "data/cancer666.sqlite3")
-TIMEOUT = float(os.getenv("RESOLVE_TIMEOUT", "12"))
-MAX_REDIRECTS = int(os.getenv("MAX_REDIRECTS", "10"))
-MAX_RETRIES = int(os.getenv("MAX_RETRIES", "2"))
-MAX_CONCURRENT = int(os.getenv("MAX_CONCURRENT_RESOLVES", "4"))
-BYPASS_RATE_LIMIT = int(os.getenv("BYPASS_RATE_LIMIT", "5"))
-BYPASS_RATE_WINDOW = int(os.getenv("BYPASS_RATE_WINDOW", "60"))
+ TIMEOUT = parse_env_float("RESOLVE_TIMEOUT", 12.0)
+MAX_REDIRECTS = parse_env_int("MAX_REDIRECTS", 10)
+MAX_RETRIES = parse_env_int("MAX_RETRIES", 2)
+MAX_CONCURRENT = parse_env_int("MAX_CONCURRENT_RESOLVES", 4)
+BYPASS_RATE_LIMIT = parse_env_int("BYPASS_RATE_LIMIT", 5)
+BYPASS_RATE_WINDOW = parse_env_int("BYPASS_RATE_WINDOW", 60)
 
 try:
     validate_runtime_config(
