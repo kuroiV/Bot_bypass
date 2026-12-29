@@ -160,14 +160,20 @@ class ResolverConfigTests(unittest.TestCase):
         resolver = LinkResolver()
         resolver.MAX_TOTAL_SECONDS = 0.01
 
+        cancelled = []
+
         async def slow_resolution(raw_url):
-            await asyncio.sleep(1)
+            try:
+                await asyncio.sleep(1)
+            finally:
+                cancelled.append(True)
 
         resolver._resolve = slow_resolution
 
         async def scenario():
             with self.assertRaisesRegex(ResolverError, "total time limit"):
                 await resolver.resolve("https://bit.ly/example")
+            self.assertEqual(cancelled, [True])
 
         asyncio.run(scenario())
 
