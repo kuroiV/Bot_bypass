@@ -10,7 +10,7 @@ class RequestAdmission:
     def __init__(self, capacity: int):
         if type(capacity) is not int or capacity < 1:
             raise ValueError("capacity must be a positive integer")
-        self._slots = asyncio.Semaphore(capacity)
+        self._slots = asyncio.BoundedSemaphore(capacity)
 
     async def try_acquire(self) -> bool:
         # There is no suspension between checking and acquiring an available
