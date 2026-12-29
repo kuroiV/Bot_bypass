@@ -28,7 +28,7 @@ logging.basicConfig(
 log = logging.getLogger("cancer666")
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", "data/cancer666.sqlite3")
- TIMEOUT = parse_env_float("RESOLVE_TIMEOUT", 12.0)
+TIMEOUT = parse_env_float("RESOLVE_TIMEOUT", 12.0)
 MAX_REDIRECTS = parse_env_int("MAX_REDIRECTS", 10)
 MAX_RETRIES = parse_env_int("MAX_RETRIES", 2)
 MAX_CONCURRENT = parse_env_int("MAX_CONCURRENT_RESOLVES", 4)
