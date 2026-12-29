@@ -201,6 +201,11 @@ class Dashboard:
         except ValueError:
             return False
         forwarded_proto = request.headers.get("X-Forwarded-Proto", "").split(",", 1)[0].strip().lower()
+        forwarded_for = request.headers.get("X-Forwarded-For", "").split(",", 1)[0].strip()
+        try:
+            ipaddress.ip_address(forwarded_for)
+        except ValueError:
+            return False
         return peer in self.trusted_proxy_ips and forwarded_proto == "https"
 
     def _prune_auth_failures(self, now=None):
