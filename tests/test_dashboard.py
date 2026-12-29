@@ -531,6 +531,7 @@ class DashboardSecurityTests(unittest.TestCase):
         self.assertIn('s.replace(/', PAGE)
 
     def test_saved_token_write_is_atomic_private_and_replaces_symlink(self):
+        import os
         import pathlib
         import stat
 
@@ -551,7 +552,8 @@ class DashboardSecurityTests(unittest.TestCase):
             self.assertFalse(dashboard.token_path.is_symlink())
             self.assertEqual(dashboard.token_path.read_bytes(), b"encrypted-secret")
             self.assertEqual(target.read_bytes(), b"do-not-overwrite")
-            self.assertEqual(stat.S_IMODE(dashboard.token_path.stat().st_mode), 0o600)
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(dashboard.token_path.stat().st_mode), 0o600)
             self.assertEqual(list(root.glob("*.tmp")), [])
 
     def test_saved_token_write_creates_parent_directory(self):
