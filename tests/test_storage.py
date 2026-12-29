@@ -245,8 +245,8 @@ class StoreDashboardTests(unittest.TestCase):
                 self.assertEqual(first["performance"]["successful"], 1)
                 self.assertEqual(first["performance"]["failed"], 1)
                 self.assertEqual(sum(row["amount"] for row in first["daily"]), 2)
-                self.assertEqual(await store.stats(guild_id=222)["total"], 1)
-                self.assertEqual(await store.stats(guild_id=999)["total"], 0)
+                self.assertEqual((await store.stats(guild_id=222))["total"], 1)
+                self.assertEqual((await store.stats(guild_id=999))["total"], 0)
                 # Existing dashboard callers retain global aggregate statistics.
                 self.assertEqual((await store.stats())["total"], 4)
 
