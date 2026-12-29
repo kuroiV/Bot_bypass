@@ -34,7 +34,7 @@ A Discord slash-command bot with a secure web dashboard for resolving supported 
 - Private (ephemeral) command responses.
 - Per-user and per-server rate limiting, with a separate direct-message scope.
 - User and server allowlists / denylists; deny rules take priority.
-- Bounded concurrent resolution and configurable redirect, timeout, and retry limits.
+- Bounded active and queued resolver work, plus configurable redirect, per-request timeout, and retry limits.
 
 ### Web dashboard
 - **Overview:** bot status, guild count, latency, uptime, resolver totals, and provider statistics.
