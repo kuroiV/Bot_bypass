@@ -146,12 +146,25 @@ class Dashboard:
             is_loopback = host_ip.is_loopback
         except ValueError:
             is_loopback = self.host.lower() == "localhost"
+        self.remote_binding = not is_loopback
         allow_remote = os.getenv("DASHBOARD_ALLOW_REMOTE", "").strip().lower() in {"1", "true", "yes"}
-        if not is_loopback and not allow_remote:
+        if self.remote_binding and not allow_remote:
             raise ValueError(
                 "Non-loopback dashboard binding requires DASHBOARD_ALLOW_REMOTE=true "
                 "and a trusted HTTPS reverse proxy"
             )
+        raw_proxies = os.getenv("DASHBOARD_TRUSTED_PROXY_IPS", "127.0.0.1,::1")
+        try:
+            self.trusted_proxy_ips = {
+                ipaddress.ip_address(value.strip())
+                for value in raw_proxies.split(",") if value.strip()
+            }
+        except ValueError as exc:
+            raise ValueError(
+                "DASHBOARD_TRUSTED_PROXY_IPS must be a comma-separated list of IP addresses"
+            ) from exc
+        if not self.trusted_proxy_ips:
+            raise ValueError("DASHBOARD_TRUSTED_PROXY_IPS must contain at least one IP address")
         try:
             self.port = int(os.getenv("DASHBOARD_PORT", "8080"))
         except ValueError as exc:
