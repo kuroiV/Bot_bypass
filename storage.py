@@ -17,8 +17,19 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         db = sqlite3.connect(self.path, timeout=10)
         db.row_factory = sqlite3.Row
-        db.execute("PRAGMA journal_mode=WAL")
-        return db
+        try:
+            db.execute("PRAGMA journal_mode=WAL")
+            if os.name == "posix":
+                # Resolution URLs and Discord identifiers are private user data.
+                os.chmod(self.path, 0o600)
+                for suffix in ("-wal", "-shm"):
+                    sidecar = Path(str(self.path) + suffix)
+                    if sidecar.exists():
+                        os.chmod(sidecar, 0o600)
+            return db
+        except Exception:
+            db.close()
+            raise
 
     async def initialize(self):
         async with self._lock:
