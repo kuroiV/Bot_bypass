@@ -32,7 +32,8 @@ def validate_runtime_config(*, timeout: float, max_redirects: int,
                             max_retries: int, max_concurrent: int,
                             rate_limit: int, rate_window: int) -> None:
     """Fail fast on unsafe or nonsensical deployment configuration."""
-    if not math.isfinite(timeout) or not 2 <= timeout <= 45:
+    if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout) or not 2 <= timeout <= 45):
         raise ValueError("RESOLVE_TIMEOUT must be a finite number from 2 to 45 seconds")
     if type(max_redirects) is not int or not 1 <= max_redirects <= 20:
         raise ValueError("MAX_REDIRECTS must be an integer from 1 to 20")
