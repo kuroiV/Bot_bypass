@@ -1,6 +1,8 @@
+import os
 import unittest
+from unittest.mock import patch
 
-from runtime_config import validate_runtime_config
+from runtime_config import parse_env_float, parse_env_int, validate_runtime_config
 
 
 class RuntimeConfigTests(unittest.TestCase):
@@ -13,6 +15,28 @@ class RuntimeConfigTests(unittest.TestCase):
             rate_limit=5,
             rate_window=60,
         )
+
+    def test_parses_integer_environment_values(self):
+        with patch.dict(os.environ, {"TEST_LIMIT": "17"}):
+            self.assertEqual(parse_env_int("TEST_LIMIT", 5), 17)
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(parse_env_int("TEST_LIMIT", 5), 5)
+
+    def test_rejects_malformed_integer_environment_values_clearly(self):
+        with patch.dict(os.environ, {"TEST_LIMIT": "2.5"}):
+            with self.assertRaisesRegex(SystemExit, "TEST_LIMIT.*expected an integer"):
+                parse_env_int("TEST_LIMIT", 5)
+
+    def test_parses_float_environment_values(self):
+        with patch.dict(os.environ, {"TEST_TIMEOUT": "3.5"}):
+            self.assertEqual(parse_env_float("TEST_TIMEOUT", 12.0), 3.5)
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(parse_env_float("TEST_TIMEOUT", 12.0), 12.0)
+
+    def test_rejects_malformed_float_environment_values_clearly(self):
+        with patch.dict(os.environ, {"TEST_TIMEOUT": "fast"}):
+            with self.assertRaisesRegex(SystemExit, "TEST_TIMEOUT.*expected a number"):
+                parse_env_float("TEST_TIMEOUT", 12.0)
 
     def test_accepts_documented_defaults(self):
         self.valid()
