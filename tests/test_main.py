@@ -213,6 +213,15 @@ class BypassCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await admission.try_acquire())
         admission.release()
 
+    async def test_providers_command_lists_recognized_names_privately(self):
+        interaction = self.make_interaction()
+        await main.providers.callback(interaction)
+        interaction.response.send_message.assert_awaited_once()
+        self.assertTrue(interaction.response.send_message.await_args.kwargs["ephemeral"])
+        embed = interaction.response.send_message.await_args.kwargs["embed"]
+        self.assertIn("Bitly", embed.description)
+        self.assertIn("Delta", embed.description)
+
     async def test_history_is_scoped_to_invoking_user(self):
         interaction = self.make_interaction()
         store = SimpleNamespace(history=AsyncMock(return_value=[]))
