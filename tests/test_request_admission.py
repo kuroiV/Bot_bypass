@@ -23,6 +23,13 @@ class RequestAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await admission.try_acquire())
         admission.release()
 
+    async def test_over_release_is_rejected(self):
+        admission = RequestAdmission(1)
+        self.assertTrue(await admission.try_acquire())
+        admission.release()
+        with self.assertRaises(ValueError):
+            admission.release()
+
     def test_invalid_capacity_is_rejected(self):
         for capacity in (0, -1, 1.5, True, "2"):
             with self.subTest(capacity=capacity):
