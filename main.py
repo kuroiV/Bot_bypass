@@ -49,7 +49,10 @@ except ValueError as exc:
 
 resolver = LinkResolver(timeout=TIMEOUT, max_redirects=MAX_REDIRECTS, max_retries=MAX_RETRIES)
 store = Store(DATABASE_PATH)
+MAX_QUEUED_RESOLVES = 16
 resolve_slots = asyncio.Semaphore(MAX_CONCURRENT)
+# Bound admitted work (running plus waiting) so bursts cannot create unlimited tasks.
+resolve_admission = asyncio.Semaphore(MAX_CONCURRENT + MAX_QUEUED_RESOLVES)
 bypass_limiter = SlidingWindowRateLimiter(BYPASS_RATE_LIMIT, BYPASS_RATE_WINDOW)
 request_monitor = RequestMonitor()
 access_policy = AccessPolicy()
@@ -135,8 +138,16 @@ async def bypass(interaction: discord.Interaction, link: str):
             )
             return
     await interaction.response.defer(ephemeral=True, thinking=True)
-    request_id = request_monitor.start(link)
+    if resolve_admission.locked():
+        await interaction.followup.send(
+            "Resolver capacity is full. Please try again in a moment.",
+            ephemeral=True,
+        )
+        return
+    await resolve_admission.acquire()
+    request_id = None
     try:
+        request_id = request_monitor.start(link)
         started = time.perf_counter()
         async with resolve_slots:
             result = await resolver.resolve(link)
@@ -181,7 +192,9 @@ async def bypass(interaction: discord.Interaction, link: str):
             ephemeral=True,
         )
     finally:
-        request_monitor.finish(request_id)
+        if request_id is not None:
+            request_monitor.finish(request_id)
+        resolve_admission.release()
 
 
 @bot.tree.command(name="history", description="Show your recent resolutions")
