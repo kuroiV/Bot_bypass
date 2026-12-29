@@ -79,6 +79,56 @@ class BypassCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await admission.try_acquire())
         admission.release()
 
+    async def test_history_is_scoped_to_invoking_user(self):
+        interaction = self.make_interaction()
+        store = SimpleNamespace(history=AsyncMock(return_value=[]))
+
+        with patch.object(main, "store", store):
+            await main.history.callback(interaction)
+
+        store.history.assert_awaited_once_with(interaction.user.id)
+        interaction.response.send_message.assert_awaited_once()
+
+    async def test_stats_rejects_direct_messages(self):
+        interaction = self.make_interaction()
+        interaction.guild = None
+        store = SimpleNamespace(stats=AsyncMock())
+
+        with patch.object(main, "store", store):
+            await main.stats.callback(interaction)
+
+        store.stats.assert_not_awaited()
+        interaction.response.send_message.assert_awaited_once()
+        self.assertTrue(interaction.response.send_message.await_args.kwargs["ephemeral"])
+
+    async def test_stats_requires_manage_guild_permission(self):
+        interaction = self.make_interaction()
+        interaction.guild = object()
+        interaction.user.guild_permissions = SimpleNamespace(manage_guild=False)
+        store = SimpleNamespace(stats=AsyncMock())
+
+        with patch.object(main, "store", store):
+            await main.stats.callback(interaction)
+
+        store.stats.assert_not_awaited()
+        interaction.response.send_message.assert_awaited_once()
+        self.assertTrue(interaction.response.send_message.await_args.kwargs["ephemeral"])
+
+    async def test_stats_queries_only_the_invoking_guild(self):
+        interaction = self.make_interaction()
+        interaction.guild = object()
+        interaction.user.guild_permissions = SimpleNamespace(manage_guild=True)
+        store = SimpleNamespace(stats=AsyncMock(return_value={
+            "total": 0, "providers": [],
+        }))
+
+        with patch.object(main, "store", store):
+            await main.stats.callback(interaction)
+
+        store.stats.assert_awaited_once_with(guild_id=interaction.guild_id)
+        interaction.response.send_message.assert_awaited_once()
+        self.assertTrue(interaction.response.send_message.await_args.kwargs["ephemeral"])
+
     async def test_resolver_error_still_releases_admission_and_monitor(self):
         resolver = SimpleNamespace(
             resolve=AsyncMock(side_effect=ResolverError("safe failure"))
