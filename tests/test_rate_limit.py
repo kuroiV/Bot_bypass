@@ -40,6 +40,32 @@ class SlidingWindowRateLimiterTests(unittest.TestCase):
         self.assertFalse(allowed)
         self.assertGreaterEqual(retry, 1)
 
+    def test_new_keys_fail_closed_when_bucket_capacity_is_exhausted(self):
+        now = [100.0]
+        limiter = SlidingWindowRateLimiter(
+            limit=2, window_seconds=10, clock=lambda: now[0]
+        )
+        limiter.MAX_TRACKED_KEYS = 2
+        self.assertEqual(limiter.check("user-a"), (True, 0))
+        self.assertEqual(limiter.check("user-b"), (True, 0))
+        allowed, retry = limiter.check("user-c")
+        self.assertFalse(allowed)
+        self.assertEqual(retry, 10)
+        self.assertEqual(len(limiter._events), 2)
+
+    def test_capacity_recovers_after_expired_buckets_are_pruned(self):
+        now = [100.0]
+        limiter = SlidingWindowRateLimiter(
+            limit=2, window_seconds=10, clock=lambda: now[0]
+        )
+        limiter.MAX_TRACKED_KEYS = 2
+        self.assertTrue(limiter.check("user-a")[0])
+        self.assertTrue(limiter.check("user-b")[0])
+        now[0] = 111.0
+        for index in range(125):
+            limiter.check(f"cleanup-{index}")
+        self.assertTrue(limiter.check("user-c")[0])
+
     def test_runtime_configuration_and_block_tracking(self):
         now = [100.0]
         limiter = SlidingWindowRateLimiter(limit=2, window_seconds=60, clock=lambda: now[0])
