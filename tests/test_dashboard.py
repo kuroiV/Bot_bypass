@@ -241,6 +241,27 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_connect_rolls_back_gateway_when_encrypted_token_cannot_be_saved(self):
+        from unittest.mock import AsyncMock, patch
+        from aiohttp import web
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+
+        async def scenario():
+            request = type("Request", (), {
+                "json": AsyncMock(return_value={"token": "x" * 60}),
+            })()
+            with patch.object(dashboard, "_start_bot", new=AsyncMock(return_value=True)) as start:
+                with patch.object(dashboard, "_save_encrypted_token", side_effect=OSError("disk full")):
+                    with patch.object(dashboard, "_disconnect_bot_locked", new=AsyncMock()) as rollback:
+                        with self.assertRaises(web.HTTPInternalServerError):
+                            await dashboard.connect(request)
+            start.assert_awaited_once()
+            rollback.assert_awaited_once()
+            self.assertIn("could not be saved", dashboard.last_error.lower())
+
+        asyncio.run(scenario())
+
     def test_dashboard_records_unexpected_bot_task_exit(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
