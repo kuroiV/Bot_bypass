@@ -699,6 +699,32 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_local_https_proxy_uses_forwarded_client_ip_for_lockouts(self):
+        dashboard = self.make_dashboard(
+            "a-long-test-password", Fernet.generate_key()
+        )
+
+        async def scenario():
+            credential = base64.b64encode(b"admin:wrong-password").decode()
+            request = make_mocked_request(
+                "GET", "/",
+                headers={
+                    "Authorization": "Basic " + credential,
+                    "X-Forwarded-Proto": "https",
+                    "X-Forwarded-For": "198.51.100.42",
+                },
+            )
+
+            async def handler(_request):
+                self.fail("Invalid credentials must not reach the handler")
+
+            response = await dashboard.auth_middleware(request, handler)
+            self.assertEqual(response.status, 401)
+            self.assertIn("198.51.100.42", dashboard.auth_failures)
+            self.assertNotIn("127.0.0.1", dashboard.auth_failures)
+
+        asyncio.run(scenario())
+
     def test_remote_dashboard_rejects_invalid_trusted_proxy_ip(self):
         env = {
             "DASHBOARD_HOST": "0.0.0.0",
