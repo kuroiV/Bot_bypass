@@ -254,6 +254,67 @@ class ResolverRetryTests(unittest.IsolatedAsyncioTestCase):
                 await LinkResolver(max_retries=0).resolve("https://bit.ly/start")
         self.assertEqual(session.calls, ["https://bit.ly/start"])
 
+    async def test_http_self_redirect_is_reported_as_loop(self):
+        from unittest.mock import patch
+
+        class Response:
+            status = 302
+            headers = {"Location": "/start"}
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+
+        class Session:
+            def __init__(self, *args, **kwargs):
+                self.calls = []
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            def get(self, url, **kwargs):
+                self.calls.append(url)
+                return Response()
+
+        session = Session()
+        with patch("resolver.aiohttp.ClientSession", return_value=session), patch("resolver.aiohttp.TCPConnector"), patch("resolver.aiohttp.ClientTimeout"):
+            with self.assertRaisesRegex(ResolverError, "Redirect loop"):
+                await LinkResolver(max_retries=0).resolve("https://bit.ly/start")
+        self.assertEqual(session.calls, ["https://bit.ly/start"])
+
+    async def test_html_self_redirect_is_reported_as_loop(self):
+        from unittest.mock import patch
+
+        class Content:
+            async def iter_chunked(self, size):
+                yield b'<meta http-equiv="refresh" content="0;url=/start">'
+
+        class Response:
+            status = 200
+            headers = {"Content-Type": "text/html"}
+            content = Content()
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+
+        class Session:
+            def __init__(self, *args, **kwargs):
+                self.calls = []
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            def get(self, url, **kwargs):
+                self.calls.append(url)
+                return Response()
+
+        session = Session()
+        with patch("resolver.aiohttp.ClientSession", return_value=session), patch("resolver.aiohttp.TCPConnector"), patch("resolver.aiohttp.ClientTimeout"):
+            with self.assertRaisesRegex(ResolverError, "Redirect loop"):
+                await LinkResolver(max_retries=0).resolve("https://bit.ly/start")
+        self.assertEqual(session.calls, ["https://bit.ly/start"])
+
     async def test_returns_http_429_after_retry_budget(self):
         from unittest.mock import patch, AsyncMock
 
