@@ -154,6 +154,23 @@ class ResolverConfigTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     LinkResolver(**kwargs)
 
+    def test_total_resolution_deadline_is_enforced(self):
+        import asyncio
+
+        resolver = LinkResolver()
+        resolver.MAX_TOTAL_SECONDS = 0.01
+
+        async def slow_resolution(raw_url):
+            await asyncio.sleep(1)
+
+        resolver._resolve = slow_resolution
+
+        async def scenario():
+            with self.assertRaisesRegex(ResolverError, "total time limit"):
+                await resolver.resolve("https://bit.ly/example")
+
+        asyncio.run(scenario())
+
     def test_retry_count_is_bounded(self):
         with self.assertRaises(ValueError):
             LinkResolver(max_retries=6)
