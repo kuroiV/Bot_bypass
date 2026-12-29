@@ -422,7 +422,18 @@ class Dashboard:
                 log.exception("Discord bot connection failed")
                 raise web.HTTPBadGateway(text=f"Discord connection failed: {type(exc).__name__}.") from exc
             encrypted = fernet.encrypt(token.encode("utf-8"))
-            self._save_encrypted_token(encrypted)
+            try:
+                self._save_encrypted_token(encrypted)
+            except Exception as exc:
+                self.last_error = "Encrypted bot token could not be saved; connection rolled back."
+                log.exception("Could not persist encrypted Discord bot token; rolling back connection")
+                try:
+                    await self._disconnect_bot_locked()
+                except Exception:
+                    log.exception("Could not fully roll back Discord connection after token persistence failure")
+                raise web.HTTPInternalServerError(
+                    text="The bot connected, but its encrypted token could not be saved. The connection was stopped; check server storage permissions."
+                ) from exc
             message = "Bot connected successfully." if ready else "Connection is pending. Check Monitoring in a moment."
             await self._audit(request, "BOT_TOKEN_CONNECTED", "discord-bot", "Encrypted token saved; token value intentionally excluded.")
             return web.json_response({"ok": True, "message": message}, status=200 if ready else 202)
