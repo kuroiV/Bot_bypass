@@ -220,6 +220,38 @@ class StoreDashboardTests(unittest.TestCase):
 
 
 
+    def test_stats_are_scoped_to_requested_guild(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(str(Path(directory) / "guild-stats.sqlite3"))
+
+            async def scenario():
+                await store.initialize()
+                for guild_id, provider, status in (
+                    (111, "GuildOne", "RESOLVED"),
+                    (111, "GuildOne", "HTTP_503"),
+                    (222, "GuildTwo", "RESOLVED"),
+                    (None, "DirectMessage", "RESOLVED"),
+                ):
+                    await store.add_resolution(
+                        user_id=1, guild_id=guild_id,
+                        original_url="https://short.example/a",
+                        destination_url="https://example.com/final",
+                        provider=provider, status=status,
+                        redirect_count=1, duration_ms=100,
+                    )
+                first = await store.stats(guild_id=111)
+                self.assertEqual(first["total"], 2)
+                self.assertEqual([row["provider"] for row in first["providers"]], ["GuildOne"])
+                self.assertEqual(first["performance"]["successful"], 1)
+                self.assertEqual(first["performance"]["failed"], 1)
+                self.assertEqual(sum(row["amount"] for row in first["daily"]), 2)
+                self.assertEqual(await store.stats(guild_id=222)["total"], 1)
+                self.assertEqual(await store.stats(guild_id=999)["total"], 0)
+                # Existing dashboard callers retain global aggregate statistics.
+                self.assertEqual((await store.stats())["total"], 4)
+
+            asyncio.run(scenario())
+
     def test_audit_events_persist_and_are_bounded(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "audit.sqlite3")
