@@ -226,7 +226,7 @@ class LinkResolver:
                                     if not location:
                                         final_status = "REDIRECT_WITHOUT_LOCATION"
                                         break
-                                    current = urljoin(current, location)
+                                    current = normalize_url(urljoin(current, location))
                                     redirected = True
                                     break
                                 else:
@@ -238,7 +238,7 @@ class LinkResolver:
                                             final_status = gate
                                             break
                                         if next_url:
-                                            current = next_url
+                                            current = normalize_url(next_url)
                                             redirected = True
                                             break
                                     if response.status >= 400:
