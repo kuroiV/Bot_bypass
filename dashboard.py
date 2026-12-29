@@ -463,8 +463,10 @@ class Dashboard:
                 except asyncio.TimeoutError:
                     self.bot_task.cancel()
                     await asyncio.gather(self.bot_task, return_exceptions=True)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log.debug(
+                        "Bot task ended during disconnect (%s)", type(exc).__name__
+                    )
             self.bot_was_closed = True
             self.started_at = None
             log.info("Discord bot disconnected from dashboard")
