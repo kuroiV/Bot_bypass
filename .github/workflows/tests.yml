@@ -21,9 +21,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -r requirements.txt
-      - run: python -m pip check
       - run: python -m pip install pip-audit
       - run: python -m pip install bandit==1.9.4
+      - run: python -m pip check
       - run: pip-audit --strict
       - run: bandit -ll access_control.py dashboard.py main.py rate_limit.py request_monitor.py resolver.py runtime_config.py storage.py
       - run: python -m compileall -q .
