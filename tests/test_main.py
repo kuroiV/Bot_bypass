@@ -1,4 +1,5 @@
 import asyncio
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -80,6 +81,69 @@ class BypassCommandTests(unittest.IsolatedAsyncioTestCase):
         interaction.followup.send.assert_awaited_once()
         self.assertTrue(await admission.try_acquire())
         admission.release()
+
+    async def test_run_services_applies_valid_persisted_settings_atomically(self):
+        settings = {
+            "timeout": "18",
+            "max_redirects": "8",
+            "rate_limit": "12",
+            "rate_window": "90",
+            "whitelist_users": json.dumps(["12345678901234567"]),
+        }
+        store = SimpleNamespace(
+            initialize=AsyncMock(),
+            get_settings=AsyncMock(return_value=settings),
+        )
+        resolver = SimpleNamespace(timeout=12.0, max_redirects=10)
+        limiter = SimpleNamespace(
+            limit=5, window_seconds=60, configure=Mock()
+        )
+        policy = main.AccessPolicy()
+        dashboard_instance = SimpleNamespace(run=AsyncMock())
+
+        with patch.multiple(
+            main, store=store, resolver=resolver,
+            bypass_limiter=limiter, access_policy=policy,
+        ), patch("dashboard.Dashboard", return_value=dashboard_instance):
+            await main.run_services()
+
+        self.assertEqual(resolver.timeout, 18.0)
+        self.assertEqual(resolver.max_redirects, 8)
+        limiter.configure.assert_called_once_with(12, 90)
+        self.assertEqual(policy.whitelist_users, {"12345678901234567"})
+        dashboard_instance.run.assert_awaited_once()
+
+    async def test_run_services_falls_back_on_invalid_persisted_settings(self):
+        settings = {
+            "timeout": "nan",
+            "max_redirects": "999",
+            "rate_limit": "12",
+            "rate_window": "90",
+        }
+        store = SimpleNamespace(
+            initialize=AsyncMock(),
+            get_settings=AsyncMock(return_value=settings),
+        )
+        resolver = SimpleNamespace(timeout=99.0, max_redirects=19)
+        limiter = SimpleNamespace(
+            limit=5, window_seconds=60, configure=Mock()
+        )
+        policy = main.AccessPolicy(whitelist_users=["12345678901234567"])
+        dashboard_instance = SimpleNamespace(run=AsyncMock())
+
+        with patch.multiple(
+            main, store=store, resolver=resolver,
+            bypass_limiter=limiter, access_policy=policy,
+        ), patch("dashboard.Dashboard", return_value=dashboard_instance):
+            await main.run_services()
+
+        self.assertEqual(resolver.timeout, main.TIMEOUT)
+        self.assertEqual(resolver.max_redirects, main.MAX_REDIRECTS)
+        limiter.configure.assert_called_once_with(
+            main.BYPASS_RATE_LIMIT, main.BYPASS_RATE_WINDOW
+        )
+        self.assertEqual(policy.snapshot(), main.AccessPolicy().snapshot())
+        dashboard_instance.run.assert_awaited_once()
 
     async def test_denied_user_is_rejected_before_defer(self):
         interaction = self.make_interaction()
