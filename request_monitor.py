@@ -12,8 +12,8 @@ class RequestMonitor:
     """Expose safe request metadata without storing submitted URLs."""
 
     def __init__(self, max_active: int = 100):
-        if max_active < 1:
-            raise ValueError("max_active must be at least 1")
+        if type(max_active) is not int or max_active < 1 or max_active > 10000:
+            raise ValueError("max_active must be an integer between 1 and 10000")
         self.max_active = max_active
         self._active: dict[str, dict] = {}
 
