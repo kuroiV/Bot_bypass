@@ -254,6 +254,57 @@ class ResolverRetryTests(unittest.IsolatedAsyncioTestCase):
                 await LinkResolver(max_retries=0).resolve("https://bit.ly/start")
         self.assertEqual(session.calls, ["https://bit.ly/start"])
 
+    async def test_http_redirect_to_private_ip_is_blocked_when_redirect_limit_is_zero(self):
+        from unittest.mock import patch
+
+        class Response:
+            status = 302
+            headers = {"Location": "http://127.0.0.1/admin"}
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+
+        class Session:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            def get(self, *args, **kwargs):
+                return Response()
+
+        with patch("resolver.aiohttp.ClientSession", return_value=Session()), patch("resolver.aiohttp.TCPConnector"), patch("resolver.aiohttp.ClientTimeout"):
+            with self.assertRaisesRegex(ResolverError, "Non-public IP"):
+                await LinkResolver(max_redirects=0, max_retries=0).resolve("https://bit.ly/start")
+
+    async def test_html_redirect_to_private_ip_is_blocked_when_redirect_limit_is_zero(self):
+        from unittest.mock import patch
+
+        class Content:
+            async def iter_chunked(self, size):
+                yield b'<meta http-equiv="refresh" content="0;url=http://10.0.0.1/private">'
+
+        class Response:
+            status = 200
+            headers = {"Content-Type": "text/html"}
+            content = Content()
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+
+        class Session:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            def get(self, *args, **kwargs):
+                return Response()
+
+        with patch("resolver.aiohttp.ClientSession", return_value=Session()), patch("resolver.aiohttp.TCPConnector"), patch("resolver.aiohttp.ClientTimeout"):
+            with self.assertRaisesRegex(ResolverError, "Non-public IP"):
+                await LinkResolver(max_redirects=0, max_retries=0).resolve("https://bit.ly/start")
+
     async def test_http_self_redirect_is_reported_as_loop(self):
         from unittest.mock import patch
 
