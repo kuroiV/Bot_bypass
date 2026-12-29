@@ -224,13 +224,19 @@ async def providers(interaction: discord.Interaction):
 
 @bot.tree.command(name="stats", description="Show resolver usage statistics")
 async def stats(interaction: discord.Interaction):
-    if interaction.guild and not interaction.user.guild_permissions.manage_guild:
+    if interaction.guild is None:
+        await interaction.response.send_message(
+            "Usage statistics are available inside a server only.", ephemeral=True
+        )
+        return
+    if not interaction.user.guild_permissions.manage_guild:
         await interaction.response.send_message(
             "Manage Server permission is required.", ephemeral=True
         )
         return
 
-    data = await store.stats()
+    # Never expose another Discord server's usage data to this server's admins.
+    data = await store.stats(guild_id=interaction.guild_id)
     lines = [
         "• " + row["provider"] + ": " + str(row["amount"]) + " total (" + str(row["successful"]) + " ok / " + str(row["failed"]) + " failed)"
         for row in data["providers"]
