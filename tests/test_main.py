@@ -17,23 +17,6 @@ class BypassCommandTests(unittest.IsolatedAsyncioTestCase):
             followup=SimpleNamespace(send=AsyncMock()),
         )
 
-    def patch_command_dependencies(self, *, admission, resolver, store, monitor):
-        return (
-            patch.object(main, "resolve_admission", admission),
-            patch.object(main, "resolve_slots", asyncio.Semaphore(1)),
-            patch.object(main, "resolver", resolver),
-            patch.object(main, "store", store),
-            patch.object(main, "request_monitor", monitor),
-            patch.object(
-                main, "access_policy",
-                SimpleNamespace(decision=Mock(return_value="NORMAL")),
-            ),
-            patch.object(
-                main, "bypass_limiter",
-                SimpleNamespace(check=Mock(return_value=(True, 0))),
-            ),
-        )
-
     async def test_busy_admission_rejects_without_starting_resolution(self):
         admission = RequestAdmission(1)
         self.assertTrue(await admission.try_acquire())
