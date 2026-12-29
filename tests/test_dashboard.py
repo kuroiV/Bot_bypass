@@ -622,6 +622,70 @@ class DashboardSecurityTests(unittest.TestCase):
         asyncio.run(scenario())
 
 
+    def test_remote_dashboard_requires_trusted_https_proxy(self):
+        key = Fernet.generate_key()
+        env = {
+            "DASHBOARD_PASSWORD": "a-long-test-password",
+            "TOKEN_ENCRYPTION_KEY": key.decode(),
+            "DASHBOARD_HOST": "0.0.0.0",
+            "DASHBOARD_PORT": "8080",
+            "DASHBOARD_ALLOW_REMOTE": "true",
+            "DASHBOARD_TRUSTED_PROXY_IPS": "10.0.0.2",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            dashboard = Dashboard(Dummy(), Dummy())
+
+        credential = base64.b64encode(
+            b"admin:a-long-test-password"
+        ).decode()
+
+        async def scenario():
+            from aiohttp import web
+
+            async def handler(_request):
+                return web.Response(text="ok")
+
+            for remote, forwarded_proto in (
+                ("10.0.0.3", "https"),
+                ("10.0.0.2", "http"),
+            ):
+                request = make_mocked_request(
+                    "GET", "/",
+                    headers={
+                        "Authorization": "Basic " + credential,
+                        "X-Forwarded-Proto": forwarded_proto,
+                    },
+                    remote=remote,
+                )
+                response = await dashboard.auth_middleware(
+                    request,
+                    lambda _request: self.fail("Untrusted proxy request reached handler"),
+                )
+                self.assertEqual(response.status, 403)
+
+            trusted_request = make_mocked_request(
+                "GET", "/",
+                headers={
+                    "Authorization": "Basic " + credential,
+                    "X-Forwarded-Proto": "https",
+                },
+                remote="10.0.0.2",
+            )
+            response = await dashboard.auth_middleware(trusted_request, handler)
+            self.assertEqual(response.status, 200)
+
+        asyncio.run(scenario())
+
+    def test_remote_dashboard_rejects_invalid_trusted_proxy_ip(self):
+        env = {
+            "DASHBOARD_HOST": "0.0.0.0",
+            "DASHBOARD_ALLOW_REMOTE": "true",
+            "DASHBOARD_TRUSTED_PROXY_IPS": "proxy.internal",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            with self.assertRaisesRegex(ValueError, "comma-separated list of IP addresses"):
+                Dashboard(Dummy(), Dummy())
+
     def test_authentication_rejects_cross_origin_post(self):
         key = Fernet.generate_key()
         dashboard = self.make_dashboard("a-long-test-password", key)
