@@ -6,6 +6,8 @@ from collections import defaultdict, deque
 
 
 class SlidingWindowRateLimiter:
+    MAX_TRACKED_KEYS = 10000
+
     def __init__(self, limit: int = 5, window_seconds: int = 60, clock=None):
         if limit < 1 or window_seconds < 1:
             raise ValueError("Rate limit and window must be positive")
@@ -29,6 +31,12 @@ class SlidingWindowRateLimiter:
             ]
             for item in stale:
                 self._events.pop(item, None)
+
+        # Bound memory when many distinct users/scopes send requests inside
+        # one active window. Do not evict live buckets: that would reset their
+        # rate limits. Unknown keys fail closed until capacity becomes available.
+        if key not in self._events and len(self._events) >= self.MAX_TRACKED_KEYS:
+            return False, self.window_seconds
 
         # Fetch the bucket after cleanup so an expired bucket cannot become
         # detached from the mapping and silently lose this request's event.
