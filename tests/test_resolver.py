@@ -239,7 +239,6 @@ class ResolverRetryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_retries_503_then_resolves(self):
         from unittest.mock import patch, AsyncMock
-        from resolver import Resolution
 
         class Response:
             def __init__(self, status, headers=None):
