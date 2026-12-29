@@ -975,6 +975,34 @@ class DashboardSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_dashboard_runner_is_cleaned_up_when_bind_fails(self):
+        from unittest.mock import patch
+
+        dashboard = self.make_dashboard("a-long-test-password", Fernet.generate_key())
+
+        class FakeRunner:
+            def __init__(self):
+                self.cleaned = False
+            async def setup(self):
+                return None
+            async def cleanup(self):
+                self.cleaned = True
+
+        class FakeSite:
+            async def start(self):
+                raise OSError("port already in use")
+
+        runner = FakeRunner()
+
+        async def scenario():
+            with patch("dashboard.web.AppRunner", return_value=runner):
+                with patch("dashboard.web.TCPSite", return_value=FakeSite()):
+                    with self.assertRaisesRegex(OSError, "port already in use"):
+                        await dashboard.run()
+            self.assertTrue(runner.cleaned)
+
+        asyncio.run(scenario())
+
     def test_dashboard_exposes_configuration_backup_controls(self):
         from dashboard import PAGE
         self.assertIn('id="configfile"', PAGE)
