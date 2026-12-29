@@ -27,8 +27,10 @@ class RequestMonitorTests(unittest.TestCase):
         self.assertEqual(rows[0]["provider"], "TinyURL")
 
     def test_invalid_capacity_is_rejected(self):
-        with self.assertRaises(ValueError):
-            RequestMonitor(max_active=0)
+        for value in (0, -1, 1.5, True, "10", 10001):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    RequestMonitor(max_active=value)
 
 
 if __name__ == "__main__":
