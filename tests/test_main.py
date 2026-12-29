@@ -81,6 +81,47 @@ class BypassCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await admission.try_acquire())
         admission.release()
 
+    async def test_denied_user_is_rejected_before_defer(self):
+        interaction = self.make_interaction()
+        policy = SimpleNamespace(decision=Mock(return_value="DENY_USER"))
+        resolver = SimpleNamespace(resolve=AsyncMock())
+
+        with patch.multiple(
+            main,
+            access_policy=policy,
+            resolver=resolver,
+        ):
+            await main.bypass.callback(interaction, "https://bit.ly/example")
+
+        interaction.response.send_message.assert_awaited_once()
+        self.assertTrue(interaction.response.send_message.await_args.kwargs["ephemeral"])
+        interaction.response.defer.assert_not_awaited()
+        resolver.resolve.assert_not_awaited()
+
+    async def test_rate_limited_user_is_rejected_and_recorded(self):
+        interaction = self.make_interaction()
+        limiter = SimpleNamespace(
+            check=Mock(return_value=(False, 7)),
+            record_block=Mock(),
+        )
+        policy = SimpleNamespace(decision=Mock(return_value="NORMAL"))
+
+        with patch.multiple(
+            main,
+            access_policy=policy,
+            bypass_limiter=limiter,
+        ):
+            await main.bypass.callback(interaction, "https://bit.ly/example")
+
+        limiter.check.assert_called_once_with(
+            (str(interaction.guild_id), str(interaction.user.id))
+        )
+        limiter.record_block.assert_called_once_with(
+            (str(interaction.guild_id), str(interaction.user.id)), 7
+        )
+        interaction.response.send_message.assert_awaited_once()
+        interaction.response.defer.assert_not_awaited()
+
     async def test_history_is_scoped_to_invoking_user(self):
         interaction = self.make_interaction()
         store = SimpleNamespace(history=AsyncMock(return_value=[]))
