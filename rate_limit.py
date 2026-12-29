@@ -19,16 +19,22 @@ class SlidingWindowRateLimiter:
     def check(self, key) -> tuple[bool, int]:
         """Return (allowed, retry_after_seconds)."""
         now = self.clock()
-        bucket = self._events[key]
         cutoff = now - self.window_seconds
-        while bucket and bucket[0] <= cutoff:
-            bucket.popleft()
 
         self._checks += 1
         if self._checks % 128 == 0:
-            stale = [item for item, events in self._events.items() if not events or events[-1] <= cutoff]
+            stale = [
+                item for item, events in self._events.items()
+                if not events or events[-1] <= cutoff
+            ]
             for item in stale:
                 self._events.pop(item, None)
+
+        # Fetch the bucket after cleanup so an expired bucket cannot become
+        # detached from the mapping and silently lose this request's event.
+        bucket = self._events[key]
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
 
         if len(bucket) >= self.limit:
             retry = max(1, int(bucket[0] + self.window_seconds - now + 0.999))
