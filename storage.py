@@ -174,12 +174,13 @@ class Store:
             return await asyncio.to_thread(self._stats_sync, guild_id)
 
     def _stats_sync(self, guild_id=None):
+        scope = str(guild_id) if guild_id is not None else None
+        scope_params = (scope, scope)
         with closing(self._connect()) as db, db:
-            scoped = guild_id is not None
-            where = " WHERE guild_id = ?" if scoped else ""
-            params = (str(guild_id),) if scoped else ()
             total = db.execute(
-                "SELECT COUNT(*) AS amount FROM resolutions" + where, params
+                "SELECT COUNT(*) AS amount FROM resolutions "
+                "WHERE (? IS NULL OR guild_id = ?)",
+                scope_params,
             ).fetchone()
             providers = db.execute("""
                 SELECT provider, COUNT(*) AS amount,
@@ -187,14 +188,10 @@ class Store:
                        SUM(CASE WHEN status = 'RESOLVED' THEN 0 ELSE 1 END) AS failed,
                        ROUND(AVG(duration_ms)) AS avg_duration_ms
                 FROM resolutions
-            """ + where + " GROUP BY provider ORDER BY amount DESC LIMIT 10", params).fetchall()
-            health_where = " WHERE r.created_at >= datetime('now', '-24 hours')"
-            health_params = ()
-            latest_scope = ""
-            if scoped:
-                health_where += " AND r.guild_id = ?"
-                health_params = (str(guild_id), str(guild_id))
-                latest_scope = " AND latest.guild_id = ?"
+                WHERE (? IS NULL OR guild_id = ?)
+                GROUP BY provider ORDER BY amount DESC LIMIT 10
+            """, scope_params).fetchall()
+            health_params = (scope, scope, scope, scope)
             provider_health = db.execute("""
                 SELECT r.provider,
                        COUNT(*) AS attempts_24h,
@@ -203,10 +200,12 @@ class Store:
                        ROUND(100.0 * SUM(CASE WHEN r.status = 'RESOLVED' THEN 1 ELSE 0 END) / COUNT(*), 1) AS success_rate_24h,
                        MAX(r.created_at) AS last_attempt,
                        (SELECT latest.status FROM resolutions AS latest
-                        WHERE latest.provider = r.provider""" + latest_scope + """
+                        WHERE latest.provider = r.provider
+                          AND (? IS NULL OR latest.guild_id = ?)
                         ORDER BY latest.id DESC LIMIT 1) AS last_status
                 FROM resolutions AS r
-            """ + health_where + """
+                WHERE r.created_at >= datetime('now', '-24 hours')
+                  AND (? IS NULL OR r.guild_id = ?)
                 GROUP BY r.provider
                 ORDER BY attempts_24h DESC, r.provider ASC
             """, health_params).fetchall()
@@ -227,14 +226,15 @@ class Store:
                        COALESCE(SUM(CASE WHEN status = 'RESOLVED' THEN 1 ELSE 0 END), 0) AS successful,
                        COALESCE(SUM(CASE WHEN status = 'RESOLVED' THEN 0 ELSE 1 END), 0) AS failed
                 FROM resolutions
-            """ + where, params).fetchone()
+                WHERE (? IS NULL OR guild_id = ?)
+            """, scope_params).fetchone()
             daily = db.execute("""
                 SELECT date(created_at) AS day, COUNT(*) AS amount
                 FROM resolutions
-            """ + where + (" AND " if scoped else " WHERE ") + """
-                date(created_at) >= date('now', '-6 days')
+                WHERE (? IS NULL OR guild_id = ?)
+                  AND date(created_at) >= date('now', '-6 days')
                 GROUP BY day ORDER BY day
-            """, params).fetchall()
+            """, scope_params).fetchall()
             return {
                 "total": int(total["amount"] or 0),
                 "providers": [dict(row) for row in providers],
