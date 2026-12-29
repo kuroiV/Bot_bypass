@@ -572,12 +572,28 @@ class Dashboard:
             "whitelist_users": [], "whitelist_guilds": [],
             "blacklist_users": [], "blacklist_guilds": [],
         }
-        settings = {
-            "timeout": float(saved.get("timeout", self.resolver.timeout if self.resolver else os.getenv("RESOLVE_TIMEOUT", "12"))),
-            "max_redirects": int(saved.get("max_redirects", self.resolver.max_redirects if self.resolver else os.getenv("MAX_REDIRECTS", "10"))),
-            "rate_limit": int(saved.get("rate_limit", self.rate_limiter.limit if self.rate_limiter else os.getenv("BYPASS_RATE_LIMIT", "5"))),
-            "rate_window": int(saved.get("rate_window", self.rate_limiter.window_seconds if self.rate_limiter else os.getenv("BYPASS_RATE_WINDOW", "60"))),
+        defaults = {
+            "timeout": self.resolver.timeout if self.resolver else 12.0,
+            "max_redirects": self.resolver.max_redirects if self.resolver else 10,
+            "rate_limit": self.rate_limiter.limit if self.rate_limiter else 5,
+            "rate_window": self.rate_limiter.window_seconds if self.rate_limiter else 60,
         }
+        try:
+            settings = {
+                "timeout": float(saved.get("timeout", defaults["timeout"])),
+                "max_redirects": int(saved.get("max_redirects", defaults["max_redirects"])),
+                "rate_limit": int(saved.get("rate_limit", defaults["rate_limit"])),
+                "rate_window": int(saved.get("rate_window", defaults["rate_window"])),
+            }
+            if (not math.isfinite(settings["timeout"])
+                    or not 2 <= settings["timeout"] <= 45
+                    or not 1 <= settings["max_redirects"] <= 20
+                    or not 1 <= settings["rate_limit"] <= 100
+                    or not 5 <= settings["rate_window"] <= 3600):
+                raise ValueError("Persisted settings are outside supported limits")
+        except (TypeError, ValueError, OverflowError):
+            log.warning("Invalid persisted settings encountered during export; using active runtime defaults")
+            settings = defaults
         for key, default in policy.items():
             try:
                 settings[key] = json.loads(saved.get(key, json.dumps(default)))
