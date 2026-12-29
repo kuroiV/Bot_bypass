@@ -345,5 +345,41 @@ class ResolverRetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.calls, 3)
 
 
+    async def test_retries_transient_disconnect_then_resolves(self):
+        from unittest.mock import patch, AsyncMock
+
+        class Response:
+            status = 200
+            headers = {"Content-Type": "text/plain"}
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+
+        class Session:
+            def __init__(self, *args, **kwargs):
+                self.calls = 0
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            def get(self, *args, **kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    raise __import__("aiohttp").ServerDisconnectedError("temporary disconnect")
+                return Response()
+
+        session = Session()
+        with patch("resolver.aiohttp.ClientSession", return_value=session), \\
+             patch("resolver.aiohttp.TCPConnector"), \\
+             patch("resolver.aiohttp.ClientTimeout"), \\
+             patch("resolver.asyncio.sleep", new_callable=AsyncMock) as sleep:
+            result = await LinkResolver(max_retries=1).resolve("https://bit.ly/example")
+
+        self.assertEqual(result.status, "RESOLVED")
+        self.assertEqual(session.calls, 2)
+        sleep.assert_awaited_once_with(0.25)
+
+
 if __name__ == "__main__":
     unittest.main()
